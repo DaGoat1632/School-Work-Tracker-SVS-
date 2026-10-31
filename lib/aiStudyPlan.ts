@@ -130,6 +130,7 @@ export function parseAiStudyPlan(raw: string): AiStudyPlan {
     throw new Error("Invalid plan shape");
   }
   return {
+    planVersion: parsed.planVersion,
     plan: parsed.plan.map((session) => ({
       day: session.day || "",
       date: session.date || "",
@@ -223,6 +224,7 @@ export function planFromStudySessions(
         tip: session.tip,
       };
     }),
+    planVersion: task.aiPlan?.planVersion,
     totalPrepTime: task.aiPlan?.totalPrepTime || "",
     readyBy: task.aiPlan?.readyBy || "",
     warningMessage: task.aiPlan?.warningMessage ?? null,

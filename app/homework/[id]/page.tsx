@@ -6,13 +6,14 @@ import { useState } from "react";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { isExamType } from "@/lib/freeWindows";
+import { isPlanStale } from "@/lib/planVersion";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
 import { formatDue } from "@/lib/time";
 
 export default function TaskDetailPage() {
   const params = useParams<{ id: string }>();
-  const { state, addPlanToSchedule, saveAiPlan, updateStudySession } = useStore();
+  const { state, addPlanToSchedule, saveAiPlan, toggleSessionCompleted } = useStore();
   const task = state.tasks.find((item) => item.id === params.id);
   const sessions = state.studySessions.filter((session) => session.taskId === params.id);
   const [busy, setBusy] = useState(false);
@@ -27,6 +28,7 @@ export default function TaskDetailPage() {
   }
 
   const viewPlan = planFromStudySessions(task, sessions) ?? task.aiPlan;
+  const stale = isPlanStale(task.aiPlan);
 
   async function regenerate() {
     if (!task) return;
@@ -52,6 +54,15 @@ export default function TaskDetailPage() {
         {isExamType(task.type) ? " · 2h prep" : ""}
       </p>
 
+      {stale && (
+        <div className="home-warn flex flex-wrap items-center justify-between gap-2">
+          <span>This plan is out of date</span>
+          <button type="button" className="btn work" onClick={regenerate} disabled={busy}>
+            {busy ? "Planning..." : "Regenerate"}
+          </button>
+        </div>
+      )}
+
       {task.aiPlan ? (
         <button type="button" className="btn work" onClick={() => setShowPlan(true)}>
           View plan
@@ -75,9 +86,7 @@ export default function TaskDetailPage() {
                   type="checkbox"
                   className="round-check"
                   checked={session.completed}
-                  onChange={() =>
-                    updateStudySession(session.id, { completed: !session.completed, skipped: false })
-                  }
+                  onChange={() => toggleSessionCompleted(session.id)}
                   aria-label={`Mark ${session.focus} done`}
                 />
                 <div>
@@ -102,6 +111,9 @@ export default function TaskDetailPage() {
         <StudyPlanModal
           task={task}
           plan={viewPlan}
+          stale={stale}
+          regenerating={busy}
+          onRegenerate={regenerate}
           onAdd={task.planAddedToSchedule ? undefined : () => addPlanToSchedule(task.id)}
           onClose={() => setShowPlan(false)}
         />

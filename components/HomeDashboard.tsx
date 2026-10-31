@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { formatClockRange } from "@/lib/format";
+import { ScheduleRows } from "@/components/ScheduleRows";
 import {
-  compactTodaySchedule,
   homeConflicts,
   homeLoad,
   studyStreak,
@@ -11,17 +10,18 @@ import {
   upcomingDeadlineRows,
   weekTaskStats,
 } from "@/lib/overview";
+import { scheduleForHome } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
 
 export function HomeDashboard() {
-  const { state, updateStudySession } = useStore();
+  const { state } = useStore();
   const now = new Date();
   const tonight = tonightWindow(state, now);
   const tasks = weekTaskStats(state, now);
   const load = homeLoad(state);
   const streak = studyStreak(state, now);
   const deadlines = upcomingDeadlineRows(state, now, 6);
-  const today = compactTodaySchedule(state, now);
+  const today = scheduleForHome(state, now);
   const conflicts = homeConflicts(state, now);
   const urgentCount = deadlines.filter((row) => row.badge === "Urgent").length;
 
@@ -106,7 +106,7 @@ export function HomeDashboard() {
 
         <article className="card p-5">
           <h2 className="mb-3 text-lg">Today&apos;s schedule</h2>
-          {today.length === 0 ? (
+          {today.rows.length === 0 ? (
             <div className="text-sm text-[var(--ink-soft)]">
               <p>Add your activities to see today&apos;s schedule</p>
               <Link href="/activities" className="mt-2 inline-block text-sm" style={{ color: "var(--orange)" }}>
@@ -114,31 +114,7 @@ export function HomeDashboard() {
               </Link>
             </div>
           ) : (
-            <ul>
-              {today.map((item) => (
-                <li key={item.id} className={`schedule-row ${item.done ? "done" : ""}`}>
-                  {item.study ? (
-                    <input
-                      type="checkbox"
-                      className="round-check"
-                      checked={Boolean(item.done)}
-                      onChange={() =>
-                        updateStudySession(item.id, { completed: !item.done, skipped: false })
-                      }
-                      aria-label={`Mark ${item.title} done`}
-                    />
-                  ) : (
-                    <span className={`bar ${item.tone}`} />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm">{item.title}</p>
-                    <p className="text-xs text-[var(--ink-soft)]">
-                      {formatClockRange(item.startMin, item.endMin)}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <ScheduleRows rows={today.rows} layout="home" />
           )}
         </article>
       </section>

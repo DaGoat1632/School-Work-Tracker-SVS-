@@ -1,27 +1,17 @@
 "use client";
 
-import Link from "next/link";
+import { ActivityTypeNav } from "@/components/ActivityTypeNav";
 import { formatClock } from "@/lib/format";
 import { EVENT_CATEGORIES } from "@/lib/labels";
 import { useStore } from "@/lib/store";
-import { formatWeekdayLong } from "@/lib/time";
+import { DAYS_MON_FIRST, formatWeekdayLong, weekdayName } from "@/lib/time";
 
 export default function ActivitiesPage() {
   const { state, removeEvent } = useStore();
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <Link href="/add/sports" className="btn secondary">
-          Add sports
-        </Link>
-        <Link href="/add/extracurricular" className="btn secondary">
-          Add club
-        </Link>
-        <Link href="/add/other" className="btn secondary">
-          Add class
-        </Link>
-      </div>
+      <ActivityTypeNav />
 
       {state.events.length === 0 && (
         <div className="card p-5 text-sm text-[var(--ink-soft)]">No activities yet.</div>
@@ -38,7 +28,14 @@ export default function ActivitiesPage() {
                 {event.specificDate
                   ? ` · ${String(event.specificDate).slice(0, 10)}`
                   : event.daysOfWeek?.length
-                    ? ` · ${event.daysOfWeek.map((day) => formatWeekdayLong(day).slice(0, 3)).join(", ")}`
+                    ? ` · ${[...event.daysOfWeek]
+                        .sort(
+                          (a, b) =>
+                            DAYS_MON_FIRST.indexOf(weekdayName(a)) -
+                            DAYS_MON_FIRST.indexOf(weekdayName(b)),
+                        )
+                        .map((day) => formatWeekdayLong(day).slice(0, 3))
+                        .join(", ")}`
                     : ""}
               </p>
             </div>

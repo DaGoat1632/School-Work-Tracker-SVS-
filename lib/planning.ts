@@ -1,4 +1,5 @@
 import { formatClock, formatDuration } from "./format";
+import { remainingMinutes } from "./studySessions";
 import {
   addDays,
   hoursUntil,
@@ -249,6 +250,114 @@ function overlapMinutes(a: Occupancy, b: Occupancy): number {
   return Math.max(0, end - start);
 }
 
+function eachDay(rangeStart: Date, rangeEnd: Date) {
+  const start = startOfDay(rangeStart);
+  const end = startOfDay(rangeEnd);
+  const days: Date[] = [];
+  if (end < start) return days;
+  for (let cursor = start; cursor <= end; cursor = addDays(cursor, 1)) {
+    days.push(cursor);
+  }
+  return days;
+}
+
+function occupanciesOnDay(
+  events: FixedEvent[],
+  sessions: StudySession[],
+  day: Date,
+  taskTitles: Record<string, string>,
+): Occupancy[] {
+  return [
+    ...events.flatMap((event) => occupanciesForEvent(event, day)),
+    ...occupanciesForSessions(sessions, day, taskTitles),
+  ];
+}
+
+function conflictSourceKey(state: Pick<AppState, "events" | "studySessions">) {
+  return JSON.stringify({
+    events: (state.events ?? []).map((event) => [
+      event.id,
+      event.category,
+      event.startTime,
+      event.endTime,
+      event.daysOfWeek,
+      event.specificDate ?? "",
+      event.travelMinutesBefore || 0,
+      event.travelMinutesAfter || 0,
+    ]),
+    sessions: (state.studySessions ?? []).map((session) => [
+      session.id,
+      session.dateKey,
+      session.startMin,
+      session.endMin,
+      Boolean(session.skipped),
+    ]),
+  });
+}
+
+let conflictCacheSource = "";
+const conflictCache = new Map<string, TimeConflict[]>();
+
+function conflictsOnDay(
+  events: FixedEvent[],
+  sessions: StudySession[],
+  day: Date,
+  taskTitles: Record<string, string>,
+): TimeConflict[] {
+  const blocks = occupanciesOnDay(events, sessions, day, taskTitles);
+  const hits: TimeConflict[] = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    for (let j = i + 1; j < blocks.length; j += 1) {
+      const left = blocks[i];
+      const right = blocks[j];
+      const overlap = overlapMinutes(left, right);
+      if (overlap <= 0) continue;
+      hits.push({
+        dateKey: toISODate(day),
+        date: day,
+        left,
+        right,
+        overlapMinutes: overlap,
+      });
+    }
+  }
+  return hits;
+}
+
+export function findConflicts(
+  state: Pick<AppState, "events" | "studySessions"> & { tasks?: Task[] },
+  rangeStart: Date,
+  rangeEnd: Date,
+): TimeConflict[] {
+  const start = startOfDay(rangeStart);
+  const end = startOfDay(rangeEnd);
+  const source = conflictSourceKey(state);
+  if (source !== conflictCacheSource) {
+    conflictCache.clear();
+    conflictCacheSource = source;
+  }
+  const cacheKey = `${toISODate(start)}:${toISODate(end)}`;
+  const cached = conflictCache.get(cacheKey);
+  if (cached) return cached;
+
+  const titles = taskTitleMap(state.tasks ?? []);
+  const events = state.events ?? [];
+  const sessions = state.studySessions ?? [];
+  const hits = eachDay(start, end).flatMap((day) =>
+    conflictsOnDay(events, sessions, day, titles),
+  );
+  conflictCache.set(cacheKey, hits);
+  return hits;
+}
+
+export function conflictsForDisplayedRange(
+  state: Pick<AppState, "events" | "studySessions"> & { tasks?: Task[] },
+  viewStart: Date,
+  viewEnd: Date,
+): TimeConflict[] {
+  return findConflicts(state, addDays(startOfDay(viewStart), -1), addDays(startOfDay(viewEnd), 1));
+}
+
 function clockRange(startMin: number, endMin: number): string {
   const toTime = (minutes: number) => {
     const wrapped = ((minutes % (24 * 60)) + 24 * 60) % (24 * 60);
@@ -259,62 +368,35 @@ function clockRange(startMin: number, endMin: number): string {
   return `${toTime(startMin)}–${toTime(endMin)}`;
 }
 
+function taskTitleMap(tasks: Task[]): Record<string, string> {
+  return Object.fromEntries(tasks.map((task) => [task.id, task.title]));
+}
+
 export function detectTimeConflicts(
   candidate: EventDraft,
   events: FixedEvent[],
   studySessions: StudySession[] = [],
   now = new Date(),
   taskTitles: Record<string, string> = {},
+  rangeStart?: Date,
+  rangeEnd?: Date,
 ): TimeConflict[] {
-  const conflicts: TimeConflict[] = [];
-  const seen = new Set<string>();
-  for (let i = 0; i < 14; i += 1) {
-    const day = addDays(startOfDay(now), i);
-    if (!eventMatchesDay(candidate, day)) continue;
-    const lefts = occupanciesForEvent(candidate, day);
-    const rights = [
-      ...events.flatMap((event) =>
-        event.id && event.id === candidate.id ? [] : occupanciesForEvent(event, day),
-      ),
-      ...occupanciesForSessions(studySessions, day, taskTitles),
-    ];
-    for (const left of lefts) {
-      for (const right of rights) {
-        const overlap = overlapMinutes(left, right);
-        if (overlap < 5) continue;
-        const key = `${toISODate(day)}:${[left.id, right.id].sort().join(":")}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        conflicts.push({
-          dateKey: toISODate(day),
-          date: day,
-          left,
-          right,
-          overlapMinutes: overlap,
-        });
-      }
-    }
-  }
-  return conflicts;
-}
-
-function taskTitleMap(tasks: Task[]): Record<string, string> {
-  return Object.fromEntries(tasks.map((task) => [task.id, task.title]));
+  const draftId = candidate.id || "__draft__";
+  const draft = { ...candidate, id: draftId };
+  const others = events.filter((event) => event.id !== draftId);
+  const start = rangeStart ?? addDays(startOfDay(now), -400);
+  const end = rangeEnd ?? addDays(startOfDay(now), 400);
+  const tasks = Object.entries(taskTitles).map(([id, title]) => ({ id, title })) as Task[];
+  return findConflicts(
+    { events: [...others, draft], studySessions, tasks },
+    start,
+    end,
+  ).filter((hit) => hit.left.id === draftId || hit.right.id === draftId);
 }
 
 export function detectAllTimeConflicts(state: AppState, now = new Date()): TimeConflict[] {
-  const conflicts: TimeConflict[] = [];
-  const seen = new Set<string>();
-  const titles = taskTitleMap(state.tasks ?? []);
-  for (const event of state.events ?? []) {
-    for (const hit of detectTimeConflicts(event, state.events, state.studySessions ?? [], now, titles)) {
-      const key = `${hit.dateKey}:${[hit.left.id, hit.right.id].sort().join(":")}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      conflicts.push(hit);
-    }
-  }
-  return conflicts;
+  const today = startOfDay(now);
+  return findConflicts(state, today, addDays(today, 366));
 }
 
 export function formatConflictMessage(conflict: TimeConflict): string {
@@ -465,15 +547,15 @@ function taskEmoji(task: Task): string {
   return "📚";
 }
 
-function workLeft(task: Task): number {
+function workLeft(task: Task, state?: Pick<AppState, "studySessions">): number {
   if (task.completed) return 0;
-  return Math.max(task.remainingMinutes || task.estimatedMinutes || 0, 0);
+  return remainingMinutes(task, state?.studySessions ?? []);
 }
 
 function openTasks(state: AppState, now = new Date()): Task[] {
   return [...state.tasks]
-    .filter((task) => workLeft(task) > 0 && task.dueAt)
-    .sort((a, b) => calculateTaskPriority(b, now) - calculateTaskPriority(a, now));
+    .filter((task) => workLeft(task, state) > 0 && task.dueAt)
+    .sort((a, b) => calculateTaskPriority(b, now, state) - calculateTaskPriority(a, now, state));
 }
 
 export function planFreeBlock(
@@ -484,7 +566,7 @@ export function planFreeBlock(
   const uses: BlockUse[] = [];
   let cursor = slot.startMin;
   let leftover = slot.minutes;
-  const remaining = new Map(openTasks(state, now).map((task) => [task.id, workLeft(task)]));
+  const remaining = new Map(openTasks(state, now).map((task) => [task.id, workLeft(task, state)]));
   const blockCap = Math.max(25, Math.min(state.preferences.workBlockMinutes || 50, 60));
 
   for (const task of openTasks(state, now)) {
@@ -554,21 +636,22 @@ function dueCutoffMin(task: Task, day: Date): number {
   return due.getHours() * 60 + due.getMinutes();
 }
 
-function neededMinutes(task: Task): number {
-  if (task.type === "test" || task.type === "quiz") {
-    return Math.max(workLeft(task), recommendedStudyMinutes(task));
-  }
-  return workLeft(task);
+function neededMinutes(task: Task, state?: Pick<AppState, "studySessions">): number {
+  return workLeft(task, state);
 }
 
-export function scheduleRank(task: Task, now = new Date()): number {
-  if (task.completed || workLeft(task) <= 0) return 99;
+export function scheduleRank(
+  task: Task,
+  now = new Date(),
+  state?: Pick<AppState, "studySessions">,
+): number {
+  if (task.completed || workLeft(task, state) <= 0) return 99;
   const hours = hoursUntil(task.dueAt, now);
   const days = Math.round(
     (startOfDay(new Date(task.dueAt)).getTime() - startOfDay(now).getTime()) / 86_400_000,
   );
   const isTest = task.type === "test" || task.type === "quiz";
-  const needed = neededMinutes(task);
+  const needed = neededMinutes(task, state);
   if (hours < 0) return 0;
   if (days <= 0) return 1;
   if (days === 1) return 2;
@@ -815,7 +898,7 @@ export function validateRecommendedSessions(
     const window = recommendWindow(state, session.date);
     if (session.startMin < window.start || session.endMin > window.end) continue;
     const task = tasks.find((item) => item.id === session.taskId);
-    if (!task || task.completed || workLeft(task) <= 0) continue;
+    if (!task || task.completed || workLeft(task, state) <= 0) continue;
     const cutoff = dueCutoffMin(task, session.date);
     if (session.endMin > cutoff) continue;
     const dueTime = new Date(task.dueAt).getTime();
@@ -1001,7 +1084,7 @@ export function buildSmartSchedule(state: AppState, now = new Date()): SmartSche
   const availability = new Map<string, OpenSpan[]>();
   const workToday = new Map<string, number>();
   const urgentSoon = state.tasks.some(
-    (task) => !task.completed && neededMinutes(task) > 0 && daysUntilDue(task, now) <= 1,
+    (task) => !task.completed && neededMinutes(task, state) > 0 && daysUntilDue(task, now) <= 1,
   );
 
   for (let offset = 0; offset <= 14; offset += 1) {
@@ -1020,20 +1103,20 @@ export function buildSmartSchedule(state: AppState, now = new Date()): SmartSche
   }
 
   const ranked = [...state.tasks]
-    .filter((task) => !task.completed && neededMinutes(task) > 0 && task.dueAt)
+    .filter((task) => !task.completed && neededMinutes(task, state) > 0 && task.dueAt)
     .sort((a, b) => {
-      const rank = scheduleRank(a, now) - scheduleRank(b, now);
+      const rank = scheduleRank(a, now, state) - scheduleRank(b, now, state);
       if (rank !== 0) return rank;
       const due = new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
       if (due !== 0) return due;
-      return calculateTaskPriority(b, now) - calculateTaskPriority(a, now);
+      return calculateTaskPriority(b, now, state) - calculateTaskPriority(a, now, state);
     });
 
   const plans: TaskPlan[] = [];
   const placed: SessionSuggestion[] = [];
 
   for (const task of ranked) {
-    const needed = neededMinutes(task);
+    const needed = neededMinutes(task, state);
     const dueDay = startOfDay(new Date(task.dueAt));
     const lastDay = dueDay < today ? today : dueDay;
     const hours = hoursUntil(task.dueAt, now);
@@ -1251,7 +1334,7 @@ export function findBestWorkBlocks(
 }
 
 export function createTaskPlan(task: Task, state: AppState, now = new Date()): TaskPlan {
-  if (task.completed || neededMinutes(task) <= 0) return emptyPlan(task);
+  if (task.completed || neededMinutes(task, state) <= 0) return emptyPlan(task);
   return (
     buildReservedSchedule(state, now).find((plan) => plan.task.id === task.id) ?? emptyPlan(task)
   );
@@ -1281,9 +1364,13 @@ export function recommendedStudyMinutes(task: Task): number {
   return estimate > 0 ? estimate : 45;
 }
 
-export function calculateTaskPriority(task: Task, now = new Date()): number {
+export function calculateTaskPriority(
+  task: Task,
+  now = new Date(),
+  state?: Pick<AppState, "studySessions">,
+): number {
   if (task.completed) return 0;
-  const remaining = Math.max(task.remainingMinutes || task.estimatedMinutes || 0, 0);
+  const remaining = workLeft(task, state);
   const hours = hoursUntil(task.dueAt, now);
   let score = 0;
   if (hours < 0) score += 40;
@@ -1340,7 +1427,7 @@ export function recommendStudySessions(
   now = new Date(),
 ): StudyPlan {
   const plan = createTaskPlan(task, state, now);
-  const recommendedMinutes = neededMinutes(task);
+  const recommendedMinutes = neededMinutes(task, state);
   return {
     task,
     recommendedMinutes,
@@ -1357,7 +1444,7 @@ export function tasksDueOnDay(state: AppState, day: Date): Task[] {
     (task) =>
       !task.completed &&
       Boolean(task.dueAt) &&
-      workLeft(task) > 0 &&
+      workLeft(task, state) > 0 &&
       toISODate(new Date(task.dueAt)) === dateKey,
   );
 }
@@ -1660,11 +1747,11 @@ export function generateDeadlineReminders(
   const planById = new Map(resolvedPlans.map((plan) => [plan.task.id, plan]));
 
   for (const task of state.tasks ?? []) {
-    if (task.completed || workLeft(task) <= 0 || !task.dueAt) continue;
+    if (task.completed || workLeft(task, state) <= 0 || !task.dueAt) continue;
     const hours = hoursUntil(task.dueAt, now);
     const dueDay = startOfDay(new Date(task.dueAt));
     const daysLeft = Math.round((dueDay.getTime() - startOfDay(now).getTime()) / 86_400_000);
-    const needed = neededMinutes(task);
+    const needed = neededMinutes(task, state);
     const plan = planById.get(task.id) ?? emptyPlan(task);
     const nextSlot = plan.sessions[0];
     const when = nextSlot
@@ -1793,7 +1880,8 @@ export function generatePlanningNotifications(
       notes.push(note);
     };
 
-    const conflicts = detectScheduleConflicts(state, now);
+    const today = startOfDay(now);
+    const conflicts = findConflicts(state, today, addDays(today, 366));
     for (const conflict of conflicts.slice(0, 3)) {
       push({
         id: `conflict:${conflict.dateKey}:${[conflict.left.id, conflict.right.id].sort().join(":")}`,
@@ -1844,11 +1932,11 @@ export function todayInsights(state: AppState, now = new Date()) {
   const key = toISODate(today);
   const conflicts = detectScheduleConflicts(state, now).filter((item) => item.dateKey === key);
   const dueToday = state.tasks.filter(
-    (task) => !task.completed && workLeft(task) > 0 && task.dueAt && toISODate(new Date(task.dueAt)) === key,
+    (task) => !task.completed && workLeft(task, state) > 0 && task.dueAt && toISODate(new Date(task.dueAt)) === key,
   );
   const comingUp = [...state.tasks]
     .filter((task) => {
-      if (task.completed || workLeft(task) <= 0 || !task.dueAt) return false;
+      if (task.completed || workLeft(task, state) <= 0 || !task.dueAt) return false;
       const due = startOfDay(new Date(task.dueAt));
       return due > today && due <= addDays(today, 7);
     })

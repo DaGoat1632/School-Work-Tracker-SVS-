@@ -14,10 +14,19 @@ import {
   validateDailyPlan,
   validateTaskPlannedDuration,
 } from "../lib/planning";
+import { buildDaySchedule } from "../lib/schedule";
+import { partOfDayWhen } from "../lib/format";
+import { buildLocalStudyPlan, windowsForTask } from "../lib/placeStudyPlan";
+import {
+  CURRENT_PLAN_VERSION,
+  isPlanStale,
+  migrateStaleUnscheduledPlans,
+  stampPlanVersion,
+} from "../lib/planVersion";
 import { buildSchedule } from "../lib/scheduler";
 import { addDays, combineDateAndTime, startOfDay, toISODate } from "../lib/time";
 import { DEFAULT_PREFERENCES } from "../lib/types";
-import type { AppState, Task } from "../lib/types";
+import type { AiStudyPlan, AppState, Task } from "../lib/types";
 
 const now = combineDateAndTime(startOfDay(new Date("2026-09-14T16:00:00")), "16:00");
 
@@ -47,6 +56,8 @@ function state(overrides: Partial<AppState> = {}): AppState {
     lastPlannedAt: null,
     planReady: false,
     dismissedNotificationIds: [],
+    dismissedCompletePromptIds: [],
+    completePromptTaskId: null,
     ...overrides,
   };
 }
@@ -491,6 +502,201 @@ const mathEvening = state({
 assert(
   "TEST 25 evening due still scheduled",
   createTaskPlan(mathEvening.tasks[0], mathEvening, sundayNow).planned === 45,
+);
+
+const schoolSoccer = state({
+  events: [
+    {
+      id: "school",
+      title: "School",
+      category: "school",
+      startTime: "08:00",
+      endTime: "15:10",
+      daysOfWeek: [1, 2, 3, 4, 5],
+      travelMinutesBefore: 25,
+      travelMinutesAfter: 20,
+    },
+    {
+      id: "soccer",
+      title: "Soccer practice",
+      category: "sports",
+      startTime: "16:30",
+      endTime: "18:00",
+      daysOfWeek: [2, 4],
+      travelMinutesBefore: 15,
+      travelMinutesAfter: 20,
+    },
+  ],
+});
+const tuesdayRows = buildDaySchedule("2026-09-15", schoolSoccer).rows;
+const tuesdayTitles = tuesdayRows.map((row) => row.title);
+assert(
+  "TEST 26 no homework or conflict rows",
+  tuesdayRows.every((row) => row.kind !== "study" && !row.title.includes("(conflict)")),
+  tuesdayTitles.join(" | "),
+);
+assert("TEST 26 school row is School day", tuesdayRows.some((row) => row.title === "School day"));
+assert(
+  "TEST 26 soccer keeps its own travel",
+  tuesdayRows.some(
+    (row) =>
+      row.title === "Soccer practice" &&
+      row.travelBefore?.minutes === 15 &&
+      row.travelAfter?.minutes === 20,
+  ),
+);
+const backToBack = state({
+  events: [
+    ...schoolSoccer.events,
+    {
+      id: "robotics",
+      title: "Robotics club",
+      category: "club",
+      startTime: "18:00",
+      endTime: "19:00",
+      daysOfWeek: [2],
+      travelMinutesBefore: 10,
+      travelMinutesAfter: 15,
+    },
+  ],
+});
+const stacked = buildDaySchedule("2026-09-15", backToBack).rows;
+const soccerRow = stacked.find((row) => row.title === "Soccer practice");
+const roboticsRow = stacked.find((row) => row.title === "Robotics club");
+assert(
+  "TEST 26 back-to-back activities keep separate travel",
+  soccerRow?.travelAfter?.minutes === 20 && roboticsRow?.travelBefore?.minutes === 10,
+  `soccerAfter=${soccerRow?.travelAfter?.minutes} roboticsBefore=${roboticsRow?.travelBefore?.minutes}`,
+);
+
+const thursdayNight = combineDateAndTime(startOfDay(new Date("2026-10-29T21:00:00")), "21:00");
+const historyNov2 = task({
+  id: "history-nov",
+  title: "History essay draft",
+  type: "project",
+  dueAt: combineDateAndTime(startOfDay(new Date("2026-11-02T23:59:00")), "23:59").toISOString(),
+  estimatedMinutes: 240,
+  remainingMinutes: 240,
+});
+const essayWindows = windowsForTask({
+  task: historyNov2,
+  events: schoolSoccer.events,
+  now: thursdayNight,
+});
+const essayPlan = buildLocalStudyPlan(historyNov2, essayWindows);
+const essayDays = new Set(essayPlan.plan.map((session) => session.dateKey));
+assert(
+  "TEST 27 weekend days are free windows before Monday due",
+  essayWindows.some((window) => window.dateKey === "2026-10-31") &&
+    essayWindows.some((window) => window.dateKey === "2026-11-01"),
+  essayWindows.map((window) => window.dateKey).join(","),
+);
+assert(
+  "TEST 27 plan uses Saturday or Sunday",
+  essayDays.has("2026-10-31") || essayDays.has("2026-11-01"),
+  [...essayDays].join(","),
+);
+assert(
+  "TEST 27 enough time when weekends count",
+  !essayPlan.warningMessage,
+  essayPlan.warningMessage ?? "ok",
+);
+const saturdayWindow = essayWindows.find((window) => window.dateKey === "2026-10-31");
+const saturdaySession = essayPlan.plan.find((session) => session.dateKey === "2026-10-31");
+assert(
+  "TEST 27 Saturday window is 9:00 AM–9:30 PM",
+  saturdayWindow?.startMin === 9 * 60 && saturdayWindow?.endMin === 21 * 60 + 30,
+  `${saturdayWindow?.startMin}-${saturdayWindow?.endMin}`,
+);
+const sundayWindow = essayWindows.find((window) => window.dateKey === "2026-11-01");
+assert(
+  "TEST 27 Sunday window is 9:00 AM–9:30 PM",
+  sundayWindow?.startMin === 9 * 60 && sundayWindow?.endMin === 21 * 60 + 30,
+  `${sundayWindow?.startMin}-${sundayWindow?.endMin}`,
+);
+
+const oldHistoryPlan: AiStudyPlan = {
+  plan: [
+    {
+      day: "Friday",
+      date: "Oct 30",
+      dateKey: "2026-10-30",
+      startTime: "7:00 PM",
+      endTime: "8:30 PM",
+      duration: "1.5 hours",
+      focus: "Draft the essay",
+      tip: "Start with the outline.",
+    },
+  ],
+  totalPrepTime: "4 hours",
+  readyBy: "Friday Oct 30",
+  warningMessage: "There is not enough open evening time to fit every hour before this is due.",
+  encouragement: "Start tonight.",
+};
+assert("stored plan without version is stale", isPlanStale(oldHistoryPlan));
+assert("current plan version is not stale", !isPlanStale(stampPlanVersion(oldHistoryPlan)));
+assert("missing plan is not stale", !isPlanStale(null));
+
+const staleState = state({
+  tasks: [
+    task({
+      id: "history-old",
+      title: "History essay draft",
+      dueAt: historyNov2.dueAt,
+      aiPlan: oldHistoryPlan,
+      planAddedToSchedule: false,
+    }),
+    task({
+      id: "history-kept",
+      title: "History on calendar",
+      dueAt: historyNov2.dueAt,
+      aiPlan: oldHistoryPlan,
+      planAddedToSchedule: true,
+    }),
+  ],
+  studySessions: [
+    {
+      id: "kept-session",
+      taskId: "history-kept",
+      userId: "local",
+      day: "Friday",
+      date: "Oct 30",
+      dateKey: "2026-10-30",
+      startTime: "7:00 PM",
+      endTime: "8:30 PM",
+      startMin: 19 * 60,
+      endMin: 20 * 60 + 30,
+      focus: "Draft",
+      tip: "",
+      completed: false,
+      skipped: false,
+    },
+  ],
+});
+const migrated = migrateStaleUnscheduledPlans(staleState);
+assert(
+  "stale unscheduled plan is cleared",
+  migrated.tasks.find((item) => item.id === "history-old")?.aiPlan == null,
+);
+assert(
+  "stale scheduled plan is kept until regenerate",
+  migrated.tasks.find((item) => item.id === "history-kept")?.aiPlan === oldHistoryPlan,
+);
+assert("CURRENT_PLAN_VERSION is bumped", CURRENT_PLAN_VERSION >= 2);
+
+const saturdayNoon = startOfDay(new Date("2026-10-31T12:00:00"));
+assert(
+  "1:30 PM is afternoon, not tonight",
+  partOfDayWhen(13 * 60 + 30, "2026-10-31", saturdayNoon) === "this afternoon",
+);
+assert(
+  "7:00 PM is tonight",
+  partOfDayWhen(19 * 60, "2026-10-31", saturdayNoon) === "tonight",
+);
+assert(
+  "TEST 27 Saturday session starts in the daytime",
+  Boolean(saturdaySession?.startTime.match(/AM/i)),
+  saturdaySession?.startTime ?? "missing",
 );
 
 if (failures.length) {

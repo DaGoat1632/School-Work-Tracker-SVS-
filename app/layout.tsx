@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import "./globals.css";
 import { StoreProvider } from "@/lib/store";
 import { AppShell } from "@/components/AppShell";
@@ -18,7 +19,9 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <StoreProvider>
-          <AppShell>{children}</AppShell>
+          <Suspense fallback={<p className="text-[var(--ink-soft)]">Loading…</p>}>
+            <AppShell>{children}</AppShell>
+          </Suspense>
         </StoreProvider>
       </body>
     </html>

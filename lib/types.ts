@@ -67,6 +67,7 @@ export type AiPlanSession = {
 };
 
 export type AiStudyPlan = {
+  planVersion?: number;
   plan: AiPlanSession[];
   totalPrepTime: string;
   readyBy: string;
@@ -145,6 +146,8 @@ export type AppState = {
   lastPlannedAt: string | null;
   planReady: boolean;
   dismissedNotificationIds: string[];
+  dismissedCompletePromptIds: string[];
+  completePromptTaskId: string | null;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {

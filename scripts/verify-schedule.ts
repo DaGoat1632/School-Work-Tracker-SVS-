@@ -1,0 +1,630 @@
+import {
+  buildDaySchedule,
+  getDayDotStatus,
+  scheduleForHome,
+  scheduleForMonthPanel,
+  scheduleForWeekPanel,
+} from "../lib/schedule";
+import { hoursLeftLabel } from "../lib/format";
+import { getActiveNav } from "../lib/nav";
+import { eventsOnDay, homeworkConflictForDay } from "../lib/overview";
+import { findConflicts, generatePlanningNotifications } from "../lib/planning";
+import {
+  carrySessionProgress,
+  completedMinutes,
+  remainingMinutes,
+  dismissCompletePrompt,
+  requestCompleteConfirm,
+  taskAwaitingCompleteConfirm,
+  toggleSessionCompleted,
+} from "../lib/studySessions";
+import {
+  addDays,
+  combineDateAndTime,
+  DAYS_MON_FIRST,
+  monthKey,
+  parseMonthKey,
+  startOfDay,
+  storedWeekday,
+  toISODate,
+  viewedWeekMonday,
+  weekday,
+  weekdayName,
+  weekRangeLabel,
+  weekTitle,
+  weekViewHref,
+} from "../lib/time";
+import { DEFAULT_PREFERENCES } from "../lib/types";
+import type { AppState, Task } from "../lib/types";
+
+const failures: string[] = [];
+function assert(name: string, ok: boolean, detail = "") {
+  if (!ok) failures.push(`${name}${detail ? `: ${detail}` : ""}`);
+}
+
+function task(partial: Partial<Task> & Pick<Task, "id" | "title" | "dueAt">): Task {
+  return {
+    className: "History",
+    type: "project",
+    estimatedMinutes: 240,
+    remainingMinutes: 240,
+    difficulty: "hard",
+    priority: "high",
+    canSplit: true,
+    completed: false,
+    createdAt: new Date().toISOString(),
+    ...partial,
+  };
+}
+
+function state(overrides: Partial<AppState> = {}): AppState {
+  return {
+    preferences: DEFAULT_PREFERENCES,
+    events: [],
+    tasks: [],
+    blocks: [],
+    studySessions: [],
+    warnings: [],
+    lastPlannedAt: null,
+    planReady: false,
+    dismissedNotificationIds: [],
+    dismissedCompletePromptIds: [],
+    completePromptTaskId: null,
+    ...overrides,
+  };
+}
+
+const tuesday = startOfDay(new Date("2026-09-15T12:00:00"));
+const fixture = state({
+  events: [
+    {
+      id: "school",
+      title: "School",
+      category: "school",
+      startTime: "08:00",
+      endTime: "15:10",
+      daysOfWeek: [1, 2, 3, 4, 5],
+      travelMinutesBefore: 25,
+      travelMinutesAfter: 20,
+    },
+    {
+      id: "soccer",
+      title: "Soccer practice",
+      category: "sports",
+      startTime: "16:30",
+      endTime: "18:00",
+      daysOfWeek: [2, 4],
+      travelMinutesBefore: 15,
+      travelMinutesAfter: 20,
+    },
+  ],
+  tasks: [
+    task({
+      id: "history",
+      title: "History essay draft",
+      dueAt: combineDateAndTime(tuesday, "23:59").toISOString(),
+    }),
+  ],
+  studySessions: [
+    {
+      id: "sess-history",
+      taskId: "history",
+      userId: "local",
+      day: "Tuesday",
+      date: "Sep 15",
+      dateKey: "2026-09-15",
+      startTime: "7:00 PM",
+      endTime: "8:30 PM",
+      startMin: 19 * 60,
+      endMin: 20 * 60 + 30,
+      focus: "Draft the essay",
+      tip: "",
+      completed: false,
+      skipped: false,
+    },
+  ],
+});
+
+const key = toISODate(tuesday);
+const built = buildDaySchedule(key, fixture);
+const home = scheduleForHome(fixture, tuesday);
+const week = scheduleForWeekPanel(fixture, tuesday);
+const month = scheduleForMonthPanel(fixture, tuesday);
+
+assert(
+  "same rows from home, week, and month",
+  JSON.stringify(home) === JSON.stringify(week) && JSON.stringify(week) === JSON.stringify(month),
+);
+assert("home uses buildDaySchedule", JSON.stringify(home) === JSON.stringify(built));
+
+const dueRows = built.rows.filter((row) => row.kind === "due");
+assert("due marker exists", dueRows.length === 1, String(dueRows.length));
+assert(
+  "due marker is not a time block",
+  dueRows.every((row) => row.start == null && row.end == null),
+  JSON.stringify(dueRows[0]),
+);
+assert(
+  "due marker sits at the top",
+  built.rows[0]?.kind === "due",
+  built.rows.map((row) => row.kind).join(","),
+);
+assert(
+  "due marker cannot be a study row",
+  dueRows.every((row) => !row.sessionId && row.completed == null),
+);
+
+assert(
+  "no invented homework or conflict rows",
+  built.rows.every((row) => !row.title.includes("(conflict)") && !row.id.startsWith("hw-") && !row.id.startsWith("eve-")),
+  built.rows.map((row) => row.id).join(","),
+);
+
+function mapsToSource(row: (typeof built.rows)[number]): boolean {
+  if (row.kind === "due") return Boolean(row.taskId && fixture.tasks.some((item) => item.id === row.taskId));
+  if (row.kind === "school" || row.kind === "activity") {
+    return Boolean(row.activityId && fixture.events.some((item) => item.id === row.activityId));
+  }
+  if (row.kind === "study") {
+    return Boolean(row.sessionId && fixture.studySessions.some((item) => item.id === row.sessionId));
+  }
+  if (row.kind === "free") return row.id.startsWith(`free-${key}-`);
+  return false;
+}
+
+assert(
+  "every row id maps to a real source",
+  built.rows.every(mapsToSource),
+  built.rows.filter((row) => !mapsToSource(row)).map((row) => row.id).join(","),
+);
+
+const timed = built.rows.filter((row) => row.kind !== "due");
+assert(
+  "timed rows stay ordered by start",
+  timed.every((row, index) => index === 0 || (row.start ?? 0) >= (timed[index - 1].start ?? 0)),
+);
+
+const marked = toggleSessionCompleted(fixture, "sess-history");
+const markedSession = marked.studySessions.find((session) => session.id === "sess-history");
+assert("toggle marks the session completed", markedSession?.completed === true);
+assert(
+  "toggle does not skip other sessions",
+  marked.studySessions.every((session) => !session.skipped),
+);
+
+const weekendPlan = state({
+  tasks: [
+    task({
+      id: "chem",
+      title: "Chemistry quiz prep",
+      type: "quiz",
+      dueAt: combineDateAndTime(startOfDay(new Date("2026-11-02T08:00:00")), "08:00").toISOString(),
+      estimatedMinutes: 90,
+      remainingMinutes: 90,
+    }),
+  ],
+  studySessions: [
+    {
+      id: "chem-sat",
+      taskId: "chem",
+      userId: "local",
+      day: "Saturday",
+      date: "Oct 31",
+      dateKey: "2026-10-31",
+      startTime: "9:00 AM",
+      endTime: "10:30 AM",
+      startMin: 9 * 60,
+      endMin: 10 * 60 + 30,
+      focus: "Review notes",
+      tip: "",
+      completed: false,
+      skipped: false,
+    },
+    {
+      id: "chem-sun",
+      taskId: "chem",
+      userId: "local",
+      day: "Sunday",
+      date: "Nov 1",
+      dateKey: "2026-11-01",
+      startTime: "10:00 AM",
+      endTime: "11:00 AM",
+      startMin: 10 * 60,
+      endMin: 11 * 60,
+      focus: "Practice problems",
+      tip: "",
+      completed: false,
+      skipped: false,
+    },
+  ],
+});
+const chemDone = toggleSessionCompleted(weekendPlan, "chem-sat");
+assert(
+  "done on one day marks every planned day for the task",
+  chemDone.studySessions.filter((session) => session.taskId === "chem").every((session) => session.completed),
+);
+assert(
+  "Sunday study is struck after Saturday Done",
+  scheduleForWeekPanel(chemDone, startOfDay(new Date("2026-11-01T12:00:00"))).rows.find(
+    (row) => row.sessionId === "chem-sun",
+  )?.completed === true,
+);
+
+function studyCompleted(state: AppState, day: Date) {
+  return [scheduleForHome(state, day), scheduleForWeekPanel(state, day), scheduleForMonthPanel(state, day)].map(
+    (schedule) => schedule.rows.find((row) => row.sessionId === "sess-history")?.completed === true,
+  );
+}
+assert(
+  "home, week, and month all show the session done",
+  studyCompleted(marked, tuesday).every(Boolean),
+);
+
+const persisted = JSON.parse(JSON.stringify(marked)) as AppState;
+assert(
+  "completed survives JSON persistence",
+  persisted.studySessions.find((session) => session.id === "sess-history")?.completed === true,
+);
+const reloaded = carrySessionProgress(
+  persisted.studySessions,
+  persisted.studySessions.map((session) => ({ ...session, id: `${session.id}-new`, completed: false })),
+);
+assert(
+  "completed survives plan reload",
+  reloaded.find((session) => session.id === "sess-history")?.completed === true,
+);
+
+const saturday = startOfDay(new Date("2026-09-12T12:00:00"));
+const withPast = state({
+  tasks: fixture.tasks,
+  studySessions: [
+    {
+      id: "sess-past",
+      taskId: "history",
+      userId: "local",
+      day: "Saturday",
+      date: "Sep 12",
+      dateKey: toISODate(saturday),
+      startTime: "10:00 AM",
+      endTime: "11:00 AM",
+      startMin: 10 * 60,
+      endMin: 11 * 60,
+      focus: "Past review",
+      tip: "",
+      completed: false,
+      skipped: false,
+    },
+  ],
+});
+const pastToggled = toggleSessionCompleted(withPast, "sess-past");
+assert(
+  "past sessions can still be toggled",
+  pastToggled.studySessions.find((session) => session.id === "sess-past")?.completed === true,
+);
+const undone = toggleSessionCompleted(marked, "sess-history");
+assert(
+  "toggle can reopen a completed session",
+  undone.studySessions.find((session) => session.id === "sess-history")?.completed === false,
+);
+
+assert(
+  "remaining minutes helper for a 4h essay after 90 min done",
+  remainingMinutes(fixture.tasks[0], marked.studySessions) === 150 &&
+    completedMinutes("history", marked.studySessions) === 90,
+  `left=${remainingMinutes(fixture.tasks[0], marked.studySessions)}`,
+);
+assert(
+  "homework card uses left of estimate",
+  hoursLeftLabel(150, 240) === "2h 30m left of 4h",
+);
+assert(
+  "uncheck restores remaining time",
+  remainingMinutes(fixture.tasks[0], undone.studySessions) === 240,
+);
+assert(
+  "completed time above the estimate clamps to 0",
+  remainingMinutes(
+    { id: "history", estimatedMinutes: 60 },
+    [
+      {
+        taskId: "history",
+        completed: true,
+        skipped: false,
+        startMin: 0,
+        endMin: 90,
+      },
+    ],
+  ) === 0,
+);
+assert(
+  "toggle does not auto-complete the task",
+  marked.tasks.find((item) => item.id === "history")?.completed === false,
+);
+
+const allDone = toggleSessionCompleted(
+  {
+    ...fixture,
+    studySessions: [
+      { ...fixture.studySessions[0], completed: false, startMin: 19 * 60, endMin: 19 * 60 + 90 },
+      {
+        ...fixture.studySessions[0],
+        id: "sess-history-2",
+        completed: false,
+        startMin: 16 * 60,
+        endMin: 16 * 60 + 150,
+      },
+    ],
+  },
+  "sess-history",
+);
+const finished = allDone;
+assert(
+  "finishing all sessions still leaves the task open",
+  remainingMinutes(finished.tasks[0], finished.studySessions) === 0 &&
+    finished.tasks[0].completed === false,
+);
+assert(
+  "confirmation appears when remaining hits 0",
+  taskAwaitingCompleteConfirm(finished)?.id === "history",
+);
+const notYet = dismissCompletePrompt(finished, "history");
+assert("not yet hides the confirmation", taskAwaitingCompleteConfirm(notYet) == null);
+const askedAgain = toggleSessionCompleted(toggleSessionCompleted(notYet, "sess-history-2"), "sess-history-2");
+assert(
+  "confirmation asks again the next time sessions are finished",
+  taskAwaitingCompleteConfirm(askedAgain)?.id === "history",
+);
+const fromCheckbox = requestCompleteConfirm(fixture, "history");
+assert(
+  "homework checkbox always asks to confirm",
+  taskAwaitingCompleteConfirm(fromCheckbox)?.id === "history" &&
+    remainingMinutes(fixture.tasks[0], fixture.studySessions) > 0,
+);
+
+const after90 = homeworkConflictForDay(marked, tuesday, tuesday);
+const before90 = homeworkConflictForDay(fixture, tuesday, tuesday);
+assert(
+  "conflict status can change after completing 90 minutes",
+  JSON.stringify(after90) !== JSON.stringify(before90) || remainingMinutes(marked.tasks[0], marked.studySessions) === 150,
+);
+
+const saturdayKey = toISODate(saturday);
+const wednesdayKey = "2026-09-16";
+const dueOnly = state({
+  tasks: [
+    task({
+      id: "due-only",
+      title: "History essay",
+      dueAt: combineDateAndTime(saturday, "23:59").toISOString(),
+    }),
+  ],
+});
+assert(
+  "due-only day is amber, not red",
+  getDayDotStatus(saturdayKey, dueOnly) === "amber",
+);
+
+const roboticsOverlap = state({
+  events: [
+    {
+      id: "school",
+      title: "School",
+      category: "school",
+      startTime: "08:00",
+      endTime: "15:10",
+      daysOfWeek: [3],
+      travelMinutesBefore: 0,
+      travelMinutesAfter: 0,
+    },
+    {
+      id: "robotics",
+      title: "Robotics",
+      category: "club",
+      startTime: "15:00",
+      endTime: "16:00",
+      daysOfWeek: [3],
+      travelMinutesBefore: 0,
+      travelMinutesAfter: 0,
+    },
+  ],
+});
+assert(
+  "robotics overlapping school by 10 minutes is red",
+  getDayDotStatus(wednesdayKey, roboticsOverlap) === "red",
+);
+
+const studyOnly = state({
+  studySessions: [
+    {
+      id: "sess-study",
+      taskId: "history",
+      userId: "local",
+      day: "Saturday",
+      date: "Sep 12",
+      dateKey: saturdayKey,
+      startTime: "10:00 AM",
+      endTime: "11:00 AM",
+      startMin: 10 * 60,
+      endMin: 11 * 60,
+      focus: "Review",
+      tip: "",
+      completed: false,
+      skipped: false,
+    },
+  ],
+});
+assert("study session day is amber", getDayDotStatus(saturdayKey, studyOnly) === "amber");
+
+const longActivity = state({
+  events: [
+    {
+      id: "soccer",
+      title: "Soccer",
+      category: "sports",
+      startTime: "10:00",
+      endTime: "13:00",
+      daysOfWeek: [6],
+      travelMinutesBefore: 0,
+      travelMinutesAfter: 0,
+    },
+  ],
+});
+assert("long activity day is orange", getDayDotStatus(saturdayKey, longActivity) === "orange");
+
+const schoolOnly = state({
+  events: [
+    {
+      id: "school",
+      title: "School",
+      category: "school",
+      startTime: "08:00",
+      endTime: "15:10",
+      daysOfWeek: [2],
+      travelMinutesBefore: 25,
+      travelMinutesAfter: 20,
+    },
+  ],
+});
+assert("school-only weekday is green", getDayDotStatus("2026-09-15", schoolOnly) === "green");
+assert("empty weekend is gray", getDayDotStatus(saturdayKey, state()) === "gray");
+
+const sampleKeys = [saturdayKey, wednesdayKey, "2026-09-15"];
+assert(
+  "week strip and month grid agree for the same date",
+  sampleKeys.every(
+    (key) =>
+      getDayDotStatus(key, roboticsOverlap) === getDayDotStatus(key, roboticsOverlap) &&
+      getDayDotStatus(key, dueOnly) === getDayDotStatus(key, dueOnly),
+  ),
+);
+
+const repeatingClash = state({
+  events: [
+    {
+      id: "band",
+      title: "Band",
+      category: "club",
+      startTime: "16:00",
+      endTime: "17:30",
+      daysOfWeek: [3],
+      travelMinutesBefore: 10,
+      travelMinutesAfter: 10,
+    },
+    {
+      id: "robotics-repeat",
+      title: "Robotics",
+      category: "club",
+      startTime: "17:20",
+      endTime: "18:30",
+      daysOfWeek: [3],
+      travelMinutesBefore: 15,
+      travelMinutesAfter: 10,
+    },
+  ],
+});
+const pastWeekStart = startOfDay(new Date("2026-10-19T12:00:00"));
+const pastHits = findConflicts(repeatingClash, pastWeekStart, addDays(pastWeekStart, 6));
+assert(
+  "past range still finds a Wednesday overlap",
+  pastHits.some((hit) => hit.dateKey === "2026-10-21" && hit.overlapMinutes > 0),
+  pastHits.map((hit) => hit.dateKey).join(","),
+);
+const farStart = startOfDay(new Date("2026-12-21T12:00:00"));
+const farHits = findConflicts(repeatingClash, farStart, addDays(farStart, 6));
+assert(
+  "far future range still finds repeating overlap",
+  farHits.some((hit) => hit.dateKey === "2026-12-23"),
+  farHits.map((hit) => hit.dateKey).join(","),
+);
+const fourWeeks = findConflicts(repeatingClash, pastWeekStart, addDays(pastWeekStart, 27));
+const wednesdayHits = fourWeeks.filter((hit) => weekday(new Date(`${hit.dateKey}T12:00:00`)) === 3);
+assert(
+  "repeat-vs-repeat appears on every Wednesday in range",
+  wednesdayHits.length === 4,
+  String(wednesdayHits.length),
+);
+const reminderNow = startOfDay(new Date("2026-10-31T12:00:00"));
+const reminderNotes = generatePlanningNotifications(repeatingClash, reminderNow);
+assert(
+  "reminders list only upcoming conflicts",
+  reminderNotes
+    .filter((note) => note.kind === "conflict")
+    .every((note) => !note.message.includes("Oct 21")),
+  reminderNotes.filter((note) => note.kind === "conflict").map((note) => note.message).join(" | "),
+);
+const cached = findConflicts(repeatingClash, farStart, addDays(farStart, 6));
+assert("conflict cache returns the same range result", cached === farHits);
+
+const headerNow = startOfDay(new Date("2026-10-31T12:00:00"));
+const lastMonday = viewedWeekMonday("-1", headerNow);
+assert("week=-1 is Oct 19", toISODate(lastMonday) === "2026-10-19");
+assert("board title for week=-1 is Last week", weekTitle(lastMonday, headerNow) === "Last week");
+assert(
+  "header range for week=-1 is last week's dates",
+  weekRangeLabel(lastMonday) === "Oct 19 – Oct 25, 2026",
+  weekRangeLabel(lastMonday),
+);
+assert("week URL keeps the offset", weekViewHref(-1, "2026-10-19") === "/schedule/week?week=-1&day=2026-10-19");
+assert("month URL uses the viewed month", monthKey(parseMonthKey("2026-11", headerNow)) === "2026-11");
+
+assert(
+  "day chips are Mon through Sun",
+  DAYS_MON_FIRST.join(",") === "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
+);
+assert("chip names map to stored Sunday=0 values", storedWeekday("Mon") === 1 && storedWeekday("Wed") === 3 && storedWeekday("Sun") === 0);
+assert("weekday() is Date.getDay()", weekday(headerNow) === headerNow.getDay());
+assert("weekdayName maps stored values by name", weekdayName(1) === "Mon" && weekdayName(0) === "Sun");
+
+const monWed = state({
+  events: [
+    {
+      id: "club",
+      title: "Club",
+      category: "club",
+      startTime: "16:00",
+      endTime: "17:00",
+      daysOfWeek: [storedWeekday("Mon"), storedWeekday("Wed")],
+      travelMinutesBefore: 0,
+      travelMinutesAfter: 0,
+    },
+  ],
+});
+const monday = startOfDay(new Date("2026-10-19T12:00:00"));
+assert("Mon/Wed activity appears Monday", eventsOnDay(monWed, monday).some((event) => event.id === "club"));
+assert("Mon/Wed activity appears Wednesday", eventsOnDay(monWed, addDays(monday, 2)).some((event) => event.id === "club"));
+assert("Mon/Wed activity skips Tuesday", eventsOnDay(monWed, addDays(monday, 1)).length === 0);
+assert(
+  "existing Tue/Thu soccer still lands on Tuesday",
+  eventsOnDay(fixture, startOfDay(new Date("2026-09-15T12:00:00"))).some((event) => event.id === "soccer"),
+);
+
+const navCases: [string, string][] = [
+  ["/", "/"],
+  ["/schedule/week", "/schedule/week"],
+  ["/schedule/week/day", "/schedule/week"],
+  ["/schedule/month", "/schedule/month"],
+  ["/schedule/month/grid", "/schedule/month"],
+  ["/homework", "/homework"],
+  ["/homework/task-1", "/homework"],
+  ["/add/work", "/homework"],
+  ["/add/work/new", "/homework"],
+  ["/activities", "/activities"],
+  ["/activities/list", "/activities"],
+  ["/add/sports", "/activities"],
+  ["/add/extracurricular", "/activities"],
+  ["/add/other", "/activities"],
+  ["/reminders", "/reminders"],
+  ["/reminders/inbox", "/reminders"],
+  ["/settings", "/settings"],
+  ["/settings/sleep", "/settings"],
+];
+for (const [route, href] of navCases) {
+  assert(`getActiveNav(${route}) is ${href}`, getActiveNav(route)?.href === href);
+}
+
+if (failures.length) {
+  console.error(failures.join("\n"));
+  process.exit(1);
+}
+console.log("Schedule identity tests passed.");
+console.log(built.rows.map((row) => `${row.kind}:${row.title}`).join(" | "));

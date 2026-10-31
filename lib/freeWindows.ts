@@ -13,9 +13,9 @@ export type FreeWindow = {
   hoursAvailable: number;
 };
 
-export const EVENING_END = 22 * 60;
+export const EVENING_END = 21 * 60 + 30;
 export const STUDY_EVENING = 19 * 60;
-const WEEKEND_DAY_START = 18 * 60;
+const WEEKEND_DAY_START = 9 * 60;
 
 function eventOnDay(event: FixedEvent, day: Date): boolean {
   if (event.specificDate) return event.specificDate.slice(0, 10) === toISODate(day);
@@ -64,7 +64,12 @@ function eveningOverlap(window: { startMin: number; endMin: number }) {
   return Math.min(window.endMin, EVENING_END) - Math.max(window.startMin, STUDY_EVENING);
 }
 
-export function preferredStudyStart(window: { startMin: number; endMin: number }) {
+export function isWeekendWindow(window: { day?: string }) {
+  return window.day === "Saturday" || window.day === "Sunday";
+}
+
+export function preferredStudyStart(window: { startMin: number; endMin: number; day?: string }) {
+  if (isWeekendWindow(window)) return window.startMin;
   if (eveningOverlap(window) >= 20 && window.startMin < STUDY_EVENING) return STUDY_EVENING;
   return window.startMin;
 }
@@ -72,6 +77,7 @@ export function preferredStudyStart(window: { startMin: number; endMin: number }
 function sortWindows(windows: FreeWindow[]) {
   return [...windows].sort((a, b) => {
     if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
+    if (isWeekendWindow(a) || isWeekendWindow(b)) return a.startMin - b.startMin;
     const aEve = eveningOverlap(a) >= 20;
     const bEve = eveningOverlap(b) >= 20;
     if (aEve !== bEve) return aEve ? -1 : 1;
@@ -132,7 +138,7 @@ export function getFreeWindows(input: {
 
     for (const gap of gapsInDay(busy, dayStart, eveningEnd)) {
       windows.push({
-        day: formatWeekdayLong(cursor.getDay()),
+        day: formatWeekdayLong(weekday(cursor)),
         date: cursor.toLocaleDateString([], { month: "short", day: "numeric" }),
         dateKey,
         start: formatClock(toTimeInput(gap.startMin)),

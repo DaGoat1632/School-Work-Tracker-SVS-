@@ -3,9 +3,11 @@ import type {
   FixedEvent,
   Preferences,
   ScheduledBlock,
+  StudySession,
   Task,
   Warning,
 } from "./types";
+import { remainingMinutes } from "./studySessions";
 import { recommendWindow } from "./planning";
 import {
   addDays,
@@ -42,9 +44,13 @@ function typeWeight(type: Task["type"]): number {
   return 1;
 }
 
-export function taskPriority(task: Task, now = new Date()): number {
+export function taskPriority(
+  task: Task,
+  now = new Date(),
+  sessions: StudySession[] = [],
+): number {
   const hours = Math.max(hoursUntil(task.dueAt, now), 0.25);
-  const remainingHours = task.remainingMinutes / 60;
+  const remainingHours = remainingMinutes(task, sessions) / 60;
   const slack = hours - remainingHours;
   const deadlineBoost = hours < 36 ? 2.2 : 1;
   const tightness = 1 / Math.max(slack, 0.15);
@@ -119,6 +125,8 @@ function emptyPlannerState(prefs: Preferences, events: FixedEvent[]): AppState {
     lastPlannedAt: null,
     planReady: false,
     dismissedNotificationIds: [],
+    dismissedCompletePromptIds: [],
+    completePromptTaskId: null,
   };
 }
 
@@ -145,26 +153,28 @@ export function buildSchedule(input: {
   events: FixedEvent[];
   preferences: Preferences;
   keptBlocks?: ScheduledBlock[];
+  studySessions?: StudySession[];
   now?: Date;
 }): { blocks: ScheduledBlock[]; warnings: Warning[] } {
   const now = input.now ?? new Date();
   const today = startOfDay(now);
   const prefs = input.preferences;
+  const sessions = input.studySessions ?? [];
   const kept = (input.keptBlocks ?? []).filter(
     (block) => block.status === "done" || block.status === "partial",
   );
   const plannerState = emptyPlannerState(prefs, input.events);
 
   const openTasks = input.tasks
-    .filter((task) => !task.completed && task.remainingMinutes > 0)
+    .filter((task) => !task.completed && remainingMinutes(task, sessions) > 0)
     .sort((a, b) => {
-      const byPriority = taskPriority(b, now) - taskPriority(a, now);
+      const byPriority = taskPriority(b, now, sessions) - taskPriority(a, now, sessions);
       if (Math.abs(byPriority) > 0.01) return byPriority;
       return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
     });
 
   const remainingByTask = new Map(
-    openTasks.map((task) => [task.id, task.remainingMinutes]),
+    openTasks.map((task) => [task.id, remainingMinutes(task, sessions)]),
   );
   const usedByDay = new Map<string, number>();
   const slotsByDay = new Map<string, Interval[]>();
@@ -261,7 +271,7 @@ export function buildSchedule(input: {
       task.type === "project" ||
       task.type === "test" ||
       task.type === "quiz" ||
-      task.remainingMinutes >= 90;
+      remainingMinutes(task, sessions) >= 90;
     const taskDayCap = large ? 120 : dailyCap(prefs, addDays(today, 0));
     const sessionLen = task.type === "test" || task.type === "quiz" ? 45 : 60;
     const spreadEnd =
@@ -316,7 +326,7 @@ export function buildSchedule(input: {
       });
     } else {
       const hours = hoursUntil(task.dueAt, now);
-      const load = task.remainingMinutes / Math.max(hours, 1);
+      const load = remainingMinutes(task, sessions) / Math.max(hours, 1);
       if (load > 25) {
         warnings.push({
           type: "tight",

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   IconActivity,
   IconBell,
@@ -12,20 +12,22 @@ import {
   IconMic,
   IconWeek,
 } from "@/components/Icons";
+import { CompleteTaskPrompt } from "@/components/CompleteTaskPrompt";
+import { getActiveNav, NAV_ITEMS } from "@/lib/nav";
 import { useStore } from "@/lib/store";
-import { weekRangeLabel, startOfWeek } from "@/lib/time";
+import { monthLabel, parseMonthKey, viewedWeekMonday, weekRangeLabel } from "@/lib/time";
 
-const NAV = [
-  { href: "/", label: "Home", icon: IconHome },
-  { href: "/schedule/week", label: "This week", icon: IconWeek },
-  { href: "/schedule/month", label: "This month", icon: IconCalendar },
-  { href: "/homework", label: "Homework", icon: IconList },
-  { href: "/activities", label: "Activities", icon: IconActivity },
-  { href: "/reminders", label: "Reminders", icon: IconBell },
-  { href: "/settings", label: "Settings", icon: IconGear },
-];
+const NAV_ICONS = {
+  "/": IconHome,
+  "/schedule/week": IconWeek,
+  "/schedule/month": IconCalendar,
+  "/homework": IconList,
+  "/activities": IconActivity,
+  "/reminders": IconBell,
+  "/settings": IconGear,
+} as const;
 
-function pageCopy(pathname: string, name: string) {
+function pageCopy(pathname: string, name: string, search: URLSearchParams) {
   const date = new Date().toLocaleDateString([], {
     weekday: "long",
     month: "long",
@@ -33,16 +35,17 @@ function pageCopy(pathname: string, name: string) {
   });
   if (pathname === "/") return { title: `Hey ${name}`, subtitle: date };
   if (pathname.startsWith("/schedule/month")) {
-    const month = new Date().toLocaleDateString([], { month: "long", year: "numeric" });
+    const month = parseMonthKey(search.get("month"));
     return {
       title: "This month",
-      subtitle: `${month} · activities, sports, and study sessions`,
+      subtitle: `${monthLabel(month)} · activities, sports, and study sessions`,
     };
   }
   if (pathname.startsWith("/schedule/week")) {
+    const monday = viewedWeekMonday(search.get("week"));
     return {
       title: "Schedule",
-      subtitle: `${weekRangeLabel(startOfWeek(new Date()))} · activities, sports, and homework together`,
+      subtitle: `${weekRangeLabel(monday)} · activities, sports, and homework together`,
     };
   }
   if (pathname.startsWith("/homework/") && pathname !== "/homework") {
@@ -71,9 +74,10 @@ function pageCopy(pathname: string, name: string) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const search = useSearchParams();
   const { state, hydrated } = useStore();
   const name = state.preferences.studentName || "there";
-  const copy = pageCopy(pathname, name);
+  const copy = pageCopy(pathname, name, search);
   const initial = name.slice(0, 1).toUpperCase();
 
   return (
@@ -90,12 +94,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex flex-col gap-0.5">
-          {NAV.map((link) => {
-            const Icon = link.icon;
-            const active =
-              link.href === "/"
-                ? pathname === "/"
-                : pathname === link.href || pathname.startsWith(`${link.href}/`);
+          {NAV_ITEMS.map((link) => {
+            const Icon = NAV_ICONS[link.href];
+            const active = getActiveNav(pathname)?.href === link.href;
             return (
               <Link
                 key={link.href}
@@ -126,7 +127,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="sub">{copy.subtitle}</p>
           </div>
           <div className="flex items-center gap-2">
-            {pathname.startsWith("/activities") || pathname.startsWith("/add/") ? (
+            {pathname.startsWith("/add/sports") ||
+            pathname.startsWith("/add/extracurricular") ||
+            pathname.startsWith("/add/other") ? (
+              <Link href="/add/work" className="btn work">
+                + Add task
+              </Link>
+            ) : pathname.startsWith("/activities") || pathname.startsWith("/add/work") ? (
               <Link href="/add/sports" className="btn work">
                 + Add activity
               </Link>
@@ -143,6 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="main">
           {hydrated ? children : <p className="text-[var(--ink-soft)]">Loading…</p>}
         </div>
+        {hydrated ? <CompleteTaskPrompt /> : null}
       </div>
     </div>
   );

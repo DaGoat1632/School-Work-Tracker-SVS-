@@ -1,3 +1,5 @@
+import { addDays, startOfDay, toISODate } from "./time";
+
 function pad(value: number): string {
   return String(value).padStart(2, "0");
 }
@@ -30,6 +32,19 @@ export function formatHoursShort(minutes: number): string {
   if (minutes < 45) return `${Math.max(0, Math.round(minutes))}m`;
   const hours = Math.round((minutes / 60) * 10) / 10;
   return Number.isInteger(hours) ? `${hours}h` : `${hours}h`;
+}
+
+export function formatStudyHours(minutes: number): string {
+  const mins = Math.max(0, Math.round(minutes));
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  const rest = mins % 60;
+  if (rest === 0) return `${hours}h`;
+  return `${hours}h ${rest}m`;
+}
+
+export function hoursLeftLabel(remaining: number, estimated: number): string {
+  return `${formatStudyHours(remaining)} left of ${formatStudyHours(estimated)}`;
 }
 
 export function formatClockRange(startMin: number, endMin: number): string {
@@ -66,4 +81,19 @@ export function snapStudyClockMins(startMin: number, endMin: number): { startMin
   const duration = Math.max(15, endMin > startMin ? endMin - startMin : 30);
   const snapped = snapToHalfHour(startMin);
   return { startMin: snapped, endMin: snapped + duration };
+}
+
+/** Morning / afternoon / evening / tonight from a start time. */
+export function partOfDayWhen(startMin: number, dateKey?: string, now = new Date()): string {
+  const bucket =
+    startMin < 12 * 60 ? "morning" : startMin < 17 * 60 ? "afternoon" : "night";
+  const today = toISODate(now);
+  const tomorrow = toISODate(addDays(startOfDay(now), 1));
+  if (!dateKey || dateKey === today) {
+    return bucket === "night" ? "tonight" : `this ${bucket}`;
+  }
+  if (dateKey === tomorrow) {
+    return bucket === "night" ? "tomorrow night" : `tomorrow ${bucket}`;
+  }
+  return bucket === "night" ? "at night" : `in the ${bucket}`;
 }

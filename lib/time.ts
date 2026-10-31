@@ -1,3 +1,15 @@
+export type WeekdayName = "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun";
+
+export const DAYS_MON_FIRST: readonly WeekdayName[] = [
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun",
+];
+
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const WEEKDAYS_LONG = [
   "Sunday",
@@ -8,6 +20,16 @@ const WEEKDAYS_LONG = [
   "Friday",
   "Saturday",
 ] as const;
+
+const STORED_BY_NAME: Record<WeekdayName, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
 
 export function parseTime(hhmm: string): { hours: number; minutes: number } {
   const [hours, minutes] = hhmm.split(":").map(Number);
@@ -49,8 +71,18 @@ export function combineDateAndTime(date: Date, hhmm: string): Date {
   return next;
 }
 
+/** Stored weekday: Sunday = 0, same as Date.getDay(). */
 export function weekday(date: Date): number {
   return date.getDay();
+}
+
+export function storedWeekday(name: WeekdayName): number {
+  return STORED_BY_NAME[name];
+}
+
+export function weekdayName(value: Date | number): WeekdayName {
+  const stored = typeof value === "number" ? value : weekday(value);
+  return WEEKDAYS[((stored % 7) + 7) % 7] as WeekdayName;
 }
 
 export function isWeekend(date: Date): boolean {
@@ -137,6 +169,43 @@ export function weekTitle(monday: Date, now = new Date()): string {
   if (offset === -1) return "Last week";
   if (offset === 1) return "Next week";
   return `Week of ${startOfWeek(monday).toLocaleDateString([], { month: "short", day: "numeric" })}`;
+}
+
+export function parseWeekOffset(raw?: string | null): number {
+  if (raw == null || raw === "") return 0;
+  const week = Number.parseInt(raw, 10);
+  return Number.isFinite(week) ? week : 0;
+}
+
+export function viewedWeekMonday(weekParam?: string | null, now = new Date()): Date {
+  return addDays(startOfWeek(now), parseWeekOffset(weekParam) * 7);
+}
+
+export function monthKey(date: Date): string {
+  const start = startOfMonth(date);
+  return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function parseMonthKey(raw?: string | null, now = new Date()): Date {
+  if (raw && /^\d{4}-\d{2}$/.test(raw)) {
+    const parsed = new Date(`${raw}-01T12:00:00`);
+    if (!Number.isNaN(parsed.getTime())) return startOfMonth(parsed);
+  }
+  return startOfMonth(now);
+}
+
+export function monthLabel(date: Date): string {
+  return startOfMonth(date).toLocaleDateString([], { month: "long", year: "numeric" });
+}
+
+export function weekViewHref(week: number, dayKey: string): string {
+  return `/schedule/week?week=${week}&day=${dayKey}`;
+}
+
+export function monthViewHref(month: Date, dayKey?: string): string {
+  const query = new URLSearchParams({ month: monthKey(month) });
+  if (dayKey) query.set("day", dayKey);
+  return `/schedule/month?${query.toString()}`;
 }
 
 export function startOfMonth(date: Date): Date {

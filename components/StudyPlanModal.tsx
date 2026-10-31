@@ -44,11 +44,17 @@ export function StudyPlanOverlay({
 export function StudyPlanModal({
   task,
   plan,
+  stale = false,
+  regenerating = false,
+  onRegenerate,
   onAdd,
   onClose,
 }: {
   task: Task;
   plan: AiStudyPlan;
+  stale?: boolean;
+  regenerating?: boolean;
+  onRegenerate?: () => void;
   onAdd?: () => void;
   onClose: () => void;
 }) {
@@ -65,7 +71,22 @@ export function StudyPlanModal({
           </p>
         </div>
         <div className="p-5">
-          {plan.warningMessage && <div className="home-warn mb-3">⚠ {plan.warningMessage}</div>}
+          {stale && (
+            <div className="home-warn mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span>This plan is out of date</span>
+              {onRegenerate && (
+                <button
+                  type="button"
+                  className="btn work"
+                  onClick={onRegenerate}
+                  disabled={regenerating}
+                >
+                  {regenerating ? "Planning..." : "Regenerate"}
+                </button>
+              )}
+            </div>
+          )}
+          {!stale && plan.warningMessage && <div className="home-warn mb-3">⚠ {plan.warningMessage}</div>}
 
           <ul>
             {plan.plan.map((session, index) => (

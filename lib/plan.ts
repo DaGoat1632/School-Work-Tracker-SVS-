@@ -1,4 +1,5 @@
 import type { AppState, FixedEvent, ScheduledBlock } from "./types";
+import { findConflicts } from "./planning";
 import {
   addDays,
   addMonths,
@@ -140,7 +141,7 @@ export function weekLoad(
       });
     }
     for (const session of state.studySessions) {
-      if (session.dateKey !== dateKey) continue;
+      if (session.dateKey !== dateKey || session.completed || session.skipped) continue;
       spans.push({
         start: Math.max(session.startMin, windowStart),
         end: Math.min(session.endMin, AFTER_SCHOOL_END),
@@ -257,10 +258,9 @@ export function planBuckets(blocks: ScheduledBlock[], now = new Date()): PlanBuc
   ];
 }
 
-import { detectAllTimeConflicts } from "./planning";
-
-export function conflictCount(state: AppState): number {
-  const timeHits = detectAllTimeConflicts(state).length;
+export function conflictCount(state: AppState, now = new Date()): number {
+  const today = startOfDay(now);
+  const timeHits = findConflicts(state, today, addDays(today, 366)).length;
   const planHits = state.warnings.filter(
     (warning) =>
       warning.type === "overload" ||

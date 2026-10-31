@@ -96,5 +96,7 @@ export function createSeedState(): AppState {
     lastPlannedAt: null,
     planReady: false,
     dismissedNotificationIds: [],
+    dismissedCompletePromptIds: [],
+    completePromptTaskId: null,
   };
 }

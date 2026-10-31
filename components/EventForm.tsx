@@ -2,13 +2,12 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ActivityTypeNav } from "@/components/ActivityTypeNav";
 import { EVENT_CATEGORIES } from "@/lib/labels";
 import { detectTimeConflicts, formatConflictMessage } from "@/lib/planning";
 import { useStore } from "@/lib/store";
-import { formatWeekdayLong } from "@/lib/time";
+import { DayChips } from "@/components/DayChips";
 import type { EventCategory, FixedEvent } from "@/lib/types";
-
-const DAYS = [6, 0, 1, 2, 3, 4, 5];
 
 export function EventForm({
   heading = "Add a life block",
@@ -109,6 +108,8 @@ export function EventForm({
   }
 
   return (
+    <div className="space-y-4">
+      <ActivityTypeNav />
     <form className="card p-5" onSubmit={onSubmit}>
       <h2 className="text-2xl">{heading}</h2>
       <p className="mt-1 mb-4 text-sm text-[var(--ink-soft)]">{blurb}</p>
@@ -220,25 +221,7 @@ export function EventForm({
       {!specificDate && (
         <div className="mt-4">
           <p className="mb-2 text-sm text-[var(--ink-soft)]">Repeats on</p>
-          <div className="flex flex-wrap gap-2">
-            {DAYS.map((day) => {
-              const active = daysOfWeek.includes(day);
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  onClick={() => toggleDay(day)}
-                  className={`rounded-full px-3 py-1 text-sm ${
-                    active
-                      ? "bg-[var(--ink)] text-[#f7efe3]"
-                      : "border border-[var(--line)]"
-                  }`}
-                >
-                  {formatWeekdayLong(day).slice(0, 3)}
-                </button>
-              );
-            })}
-          </div>
+          <DayChips value={daysOfWeek} onToggle={toggleDay} />
         </div>
       )}
       <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -252,5 +235,6 @@ export function EventForm({
         )}
       </div>
     </form>
+    </div>
   );
 }

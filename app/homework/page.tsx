@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { useState } from "react";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
-import { formatHoursShort } from "@/lib/format";
-import { hoursForTask } from "@/lib/placeStudyPlan";
+import { hoursLeftLabel } from "@/lib/format";
+import { isPlanStale } from "@/lib/planVersion";
+import { remainingMinutes } from "@/lib/studySessions";
 import { homeworkBadge } from "@/lib/overview";
 import { createTaskPlan } from "@/lib/planning";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
 import { formatDue } from "@/lib/time";
-import type { Difficulty, Task, TaskPriority } from "@/lib/types";
+import type { Difficulty, StudySession, Task, TaskPriority } from "@/lib/types";
 
 const HOUR_OPTIONS = [
   { label: "0.5h", minutes: 30 },
@@ -23,8 +24,8 @@ const HOUR_OPTIONS = [
   { label: "6h+", minutes: 360 },
 ];
 
-function hoursNeeded(task: Task): string {
-  return formatHoursShort(Math.round(hoursForTask(task) * 60));
+function hoursNeeded(task: Task, sessions: StudySession[]): string {
+  return hoursLeftLabel(remainingMinutes(task, sessions), task.estimatedMinutes);
 }
 
 function selectedHourMinutes(minutes: number): number {
@@ -228,6 +229,7 @@ function TaskCard({
         : "Not enough open time before this is due."
       : null;
   const hasPlan = Boolean(task.aiPlan?.plan?.length);
+  const stale = isPlanStale(task.aiPlan);
   const urgent = badge === "Urgent" && !task.completed;
 
   return (
@@ -247,13 +249,24 @@ function TaskCard({
             <Link href={`/homework/${task.id}`}>{task.title}</Link>
           </p>
           <p className="task-meta">
-            {task.className || "General"} · Due {formatDue(task.dueAt)} · {hoursNeeded(task)} needed
+            {task.className || "General"} · Due {formatDue(task.dueAt)} · {hoursNeeded(task, state.studySessions)}
           </p>
           {warn && <p className="task-warn">{warn}</p>}
+          {stale && <p className="task-warn">This plan is out of date</p>}
         </div>
         <div className="hw-actions">
           {!task.completed && (
             <>
+              {stale && (
+                <button
+                  type="button"
+                  className={`hw-plan-btn ${busy ? "planning" : ""}`}
+                  disabled={busy}
+                  onClick={onPlan}
+                >
+                  {busy ? "Planning..." : "Regenerate"}
+                </button>
+              )}
               {hasPlan ? (
                 <button type="button" className="hw-plan-btn view" onClick={onViewPlan}>
                   View plan
@@ -290,7 +303,8 @@ function TaskCard({
 }
 
 export default function HomeworkPage() {
-  const { state, updateTask, removeTask, saveAiPlan, addPlanToSchedule } = useStore();
+  const { state, updateTask, removeTask, saveAiPlan, addPlanToSchedule, requestCompleteConfirm } =
+    useStore();
   const now = new Date();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -353,12 +367,16 @@ export default function HomeworkPage() {
         busy={busyId === task.id}
         editing={editingId === task.id}
         leaving={leavingId === task.id}
-        onToggle={() =>
-          updateTask(task.id, {
-            completed: !task.completed,
-            remainingMinutes: task.completed ? task.estimatedMinutes : 0,
-          })
-        }
+        onToggle={() => {
+          if (task.completed) {
+            updateTask(task.id, {
+              completed: false,
+              remainingMinutes: remainingMinutes(task, state.studySessions),
+            });
+            return;
+          }
+          requestCompleteConfirm(task.id);
+        }}
         onPlan={() => planIt(task)}
         onViewPlan={() => setOpenTask(task)}
         onEdit={() => setEditingId(task.id)}
@@ -403,6 +421,9 @@ export default function HomeworkPage() {
         <StudyPlanModal
           task={liveOpen}
           plan={openPlan}
+          stale={isPlanStale(liveOpen.aiPlan)}
+          regenerating={busyId === liveOpen.id}
+          onRegenerate={() => void planIt(liveOpen)}
           onAdd={
             liveOpen.planAddedToSchedule
               ? undefined
