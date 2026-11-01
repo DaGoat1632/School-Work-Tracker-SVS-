@@ -1770,9 +1770,9 @@ export function generateDeadlineReminders(
       notes.push({
         id: `${task.id}:overdue:${dateKey}`,
         kind: "overdue",
-        urgency: "urgent",
-        title: `🚨 ${task.title} is overdue`,
-        message: `You still have ${formatDuration(needed)} left. ${when} is the next time to finish it.`,
+        urgency: "important",
+        title: `${task.title} is past due. Move the date or mark it turned in.`,
+        message: `${task.title} is past due. Move the date or mark it turned in.`,
       });
       continue;
     }

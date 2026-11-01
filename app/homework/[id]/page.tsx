@@ -39,7 +39,7 @@ export default function TaskDetailPage() {
         events: state.events,
         studySessions: state.studySessions,
       });
-      if (result.noWindows || !result.plan) return;
+      if (result.blocked === "pastDue" || result.noWindows || !result.plan) return;
       saveAiPlan(task.id, result.plan);
       setShowPlan(true);
     } finally {

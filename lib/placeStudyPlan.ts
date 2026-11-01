@@ -1,7 +1,6 @@
 import { parseClockToMin } from "./aiStudyPlan";
 import { formatClock, partOfDayWhen, snapToHalfHour, toTimeInput } from "./format";
 import {
-  EVENING_END,
   STUDY_EVENING,
   dueIsSoon,
   getFreeWindows,
@@ -11,6 +10,7 @@ import {
   preferredStudyStart,
   type FreeWindow,
 } from "./freeWindows";
+import { isPastDue, sessionEndsAfterDue } from "./due";
 import { stampPlanVersion } from "./planVersion";
 import { startOfDay, toISODate } from "./time";
 import type { AiPlanSession, AiStudyPlan, FixedEvent, StudySession } from "./types";
@@ -122,29 +122,41 @@ export function fitPlanToNeededMinutes(plan: AiStudyPlan, needMin: number): AiSt
 export function windowsForTask(input: {
   task: { type: string; dueAt: string; id: string; title?: string };
   events: FixedEvent[];
-  studySessions?: Pick<StudySession, "dateKey" | "startMin" | "endMin" | "taskId" | "completed">[];
+  studySessions?: (Pick<StudySession, "dateKey" | "startMin" | "endMin" | "taskId"> & {
+    completed?: boolean;
+  })[];
   now?: Date;
 }): FreeWindow[] {
   const now = input.now ?? new Date();
   const due = new Date(input.task.dueAt);
+  if (due.getTime() <= now.getTime()) return [];
   const exam = isExamTask(input.task);
   const busy = (input.studySessions ?? []).filter(
     (session) => session.taskId !== input.task.id || session.completed,
   );
   const exclude: string[] = [];
   if (exam) exclude.push(toISODate(due));
-  const overdue = startOfDay(due) < startOfDay(now);
-  const toDate = overdue ? now : due;
 
-  const args = {
+  return getFreeWindows({
     events: input.events,
     fromDate: now,
-    toDate,
+    toDate: due,
     busySessions: busy,
-    dueEndMin: overdue ? EVENING_END : due.getHours() * 60 + due.getMinutes(),
-  };
+    dueEndMin: due.getHours() * 60 + due.getMinutes(),
+    excludeDateKeys: exclude,
+  }).filter((window) => window.dateKey <= toISODate(due) && window.endMin > window.startMin);
+}
 
-  return getFreeWindows({ ...args, excludeDateKeys: exclude });
+export function assertPlanBeforeDue(plan: AiStudyPlan, dueAt: string): AiStudyPlan {
+  const kept: AiPlanSession[] = [];
+  for (const session of plan.plan ?? []) {
+    if (sessionEndsAfterDue(session, dueAt)) {
+      console.warn("Dropped study session ending after dueAt", session.dateKey, session.endTime);
+      continue;
+    }
+    kept.push(session);
+  }
+  return { ...plan, plan: kept };
 }
 
 function withExamEveReview(
@@ -191,11 +203,14 @@ function daysBeforeDue(window: FreeWindow, dueAt: string): number {
 export function buildLocalStudyPlan(
   task: { title: string; className?: string; type: string; dueAt: string; estimatedMinutes?: number },
   windows: FreeWindow[],
+  now = new Date(),
 ): AiStudyPlan {
   const exam = isExamTask(task);
-  const soon = dueIsSoon(task.dueAt);
+  const soon = dueIsSoon(task.dueAt, now);
   const subject = task.className || task.title || "this subject";
   const needMin = Math.round(hoursForTask(task) * 60);
+  const dueKey = toISODate(new Date(task.dueAt));
+  windows = windows.filter((window) => window.dateKey <= dueKey);
   const placed: { session: AiPlanSession; minutes: number }[] = [];
   if (needMin < 15) {
     return stampPlanVersion({
@@ -308,7 +323,7 @@ export function buildLocalStudyPlan(
       ? "There is not enough open time to fit every hour before this is due."
       : null;
 
-  return stampPlanVersion(
+  const fitted = stampPlanVersion(
     withExamEveReview(
       task,
       fitPlanToNeededMinutes(
@@ -327,6 +342,16 @@ export function buildLocalStudyPlan(
       windows,
     ),
   );
+  const safe = assertPlanBeforeDue(fitted, task.dueAt);
+  const placedAfter = safe.plan.reduce((sum, session) => sum + sessionLengthMin(session), 0);
+  const shortfall = Math.max(0, needMin - placedAfter);
+  if (shortfall >= 15 && !safe.warningMessage) {
+    return {
+      ...safe,
+      warningMessage: `Not enough time before the due date (${durationLabel(shortfall)} short).`,
+    };
+  }
+  return safe;
 }
 
 export function ensurePlacedPlan(
@@ -340,11 +365,16 @@ export function ensurePlacedPlan(
   },
   plan: AiStudyPlan | undefined,
   windows: FreeWindow[],
+  now = new Date(),
 ): AiStudyPlan {
   const needMin = Math.round(hoursForTask(task) * 60);
-  const local = fitPlanToNeededMinutes(buildLocalStudyPlan(task, windows), needMin);
-  if (!plan?.plan?.length) return stampPlanVersion(local);
-  if (windows.length === 0) return stampPlanVersion(fitPlanToNeededMinutes(plan, needMin));
+  const dueKey = toISODate(new Date(task.dueAt));
+  windows = windows.filter((window) => window.dateKey <= dueKey);
+  const local = fitPlanToNeededMinutes(buildLocalStudyPlan(task, windows, now), needMin);
+  if (!plan?.plan?.length) return assertPlanBeforeDue(stampPlanVersion(local), task.dueAt);
+  if (windows.length === 0) {
+    return assertPlanBeforeDue(stampPlanVersion({ ...local, plan: [] }), task.dueAt);
+  }
   const allowed = new Set(windows.map((window) => window.dateKey));
   const todayKey = windows[0]?.dateKey;
   const remapped = plan.plan.map((session, index) => {
@@ -382,22 +412,25 @@ export function ensurePlacedPlan(
       tip: first.tip || localFirst.tip,
     };
   }
-  return stampPlanVersion(
-    withExamEveReview(
-      task,
-      fitPlanToNeededMinutes(
-        {
-          ...plan,
-          plan: remapped,
-          totalPrepTime: plan.totalPrepTime || local.totalPrepTime,
-          readyBy: plan.readyBy || local.readyBy,
-          warningMessage: local.warningMessage,
-          encouragement: plan.encouragement || local.encouragement,
-          testDayTip: plan.testDayTip ?? local.testDayTip,
-        },
-        needMin,
+  return assertPlanBeforeDue(
+    stampPlanVersion(
+      withExamEveReview(
+        task,
+        fitPlanToNeededMinutes(
+          {
+            ...plan,
+            plan: remapped,
+            totalPrepTime: plan.totalPrepTime || local.totalPrepTime,
+            readyBy: plan.readyBy || local.readyBy,
+            warningMessage: local.warningMessage,
+            encouragement: plan.encouragement || local.encouragement,
+            testDayTip: plan.testDayTip ?? local.testDayTip,
+          },
+          needMin,
+        ),
+        windows,
       ),
-      windows,
     ),
+    task.dueAt,
   );
 }

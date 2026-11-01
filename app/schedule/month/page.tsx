@@ -3,7 +3,7 @@ import { MonthBoard } from "@/components/MonthBoard";
 
 export default function MonthSchedulePage() {
   return (
-    <Suspense fallback={<p className="text-sm text-[var(--ink-soft)]">Loading this month…</p>}>
+    <Suspense fallback={<p className="text-sm text-[var(--ink-soft)]">Loading calendar…</p>}>
       <MonthBoard />
     </Suspense>
   );

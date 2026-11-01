@@ -1,3 +1,4 @@
+import { isPastDue } from "./due";
 import { addDays, startOfDay, toISODate } from "./time";
 import type { AppState, PlanningNotification } from "./types";
 
@@ -20,7 +21,7 @@ export function studySessionReminders(
   for (const session of state.studySessions ?? []) {
     if (session.completed) continue;
     const task = state.tasks.find((item) => item.id === session.taskId);
-    if (!task || task.completed) continue;
+    if (!task || task.completed || isPastDue(task.dueAt, now)) continue;
     const name = task.title;
 
     if (session.dateKey === todayKey && !session.skipped) {

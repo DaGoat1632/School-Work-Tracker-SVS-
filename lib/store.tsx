@@ -22,6 +22,7 @@ import {
   requestCompleteConfirm as requestCompleteConfirmState,
   toggleSessionCompleted as toggleSessionCompletedState,
 } from "./studySessions";
+import { dropInvalidStudySessions, isPastDue } from "./due";
 import { isPlanStale, migrateStaleUnscheduledPlans, stampPlanVersion } from "./planVersion";
 import { uid } from "./time";
 import { DEFAULT_PREFERENCES } from "./types";
@@ -163,7 +164,7 @@ function fitSavedStudyPlans(state: AppState): AppState {
   let sessions = [...(state.studySessions ?? [])];
   const tasks = state.tasks.map((task) => {
     if (!task.aiPlan?.plan?.length) return task;
-    if (isPlanStale(task.aiPlan)) return task;
+    if (isPlanStale(task.aiPlan) || isPastDue(task.dueAt)) return task;
     const placed = placedPlanForTask({ ...state, studySessions: sessions }, task, task.aiPlan);
     if (task.planAddedToSchedule || sessions.some((session) => session.taskId === task.id)) {
       const previous = sessions.filter((session) => session.taskId === task.id);
@@ -246,8 +247,10 @@ function loadState(): AppState {
       })),
     };
     const next = fitSavedStudyPlans(
-      migrateStaleUnscheduledPlans(
-        withoutDroppedDemoTasks(merged.planReady ? runPlan(merged) : merged),
+      dropInvalidStudySessions(
+        migrateStaleUnscheduledPlans(
+          withoutDroppedDemoTasks(merged.planReady ? runPlan(merged) : merged),
+        ),
       ),
     );
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -324,25 +327,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               !("completed" in patch),
           );
           const replan = dueChanged || hoursChanged || remainingChanged;
-          return runPlan({
-            ...current,
-            blocks: [],
-            warnings: [],
-            tasks: current.tasks.map((task) =>
-              task.id === id
-                ? {
-                    ...task,
-                    ...patch,
-                    ...(replan
-                      ? { aiPlan: null, planAddedToSchedule: false, planGeneratedAt: null }
-                      : {}),
-                  }
-                : task,
-            ),
-            studySessions: replan
-              ? current.studySessions.filter((session) => session.taskId !== id)
-              : current.studySessions,
-          });
+          const tasks = current.tasks.map((task) =>
+            task.id === id
+              ? {
+                  ...task,
+                  ...patch,
+                  ...(replan
+                    ? { aiPlan: null, planAddedToSchedule: false, planGeneratedAt: null }
+                    : {}),
+                }
+              : task,
+          );
+          const sessions = hoursChanged || remainingChanged
+            ? current.studySessions.filter((session) => session.taskId !== id)
+            : current.studySessions;
+          return runPlan(
+            dropInvalidStudySessions({
+              ...current,
+              blocks: [],
+              warnings: [],
+              tasks,
+              studySessions: sessions,
+            }),
+          );
         });
       },
       removeTask: (id) => {

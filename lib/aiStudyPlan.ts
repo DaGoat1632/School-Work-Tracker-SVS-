@@ -1,3 +1,4 @@
+import { sessionEndsAfterDue } from "./due";
 import { dueIsSoon, isExamType, type FreeWindow } from "./freeWindows";
 import { formatClock, minutesOf, snapStudyClockMins, toTimeInput } from "./format";
 import { addDays, startOfDay, toISODate, uid } from "./time";
@@ -239,9 +240,10 @@ export function studySessionsFromPlan(
   windows: FreeWindow[],
   dueAt: string,
 ): StudySession[] {
-  return plan.plan.map((session) => {
+  return plan.plan.flatMap((session) => {
     const dateKey = resolveSessionDateKey(session, windows, dueAt);
     const snapped = snapStudyClockMins(parseClockToMin(session.startTime), parseClockToMin(session.endTime));
+    if (sessionEndsAfterDue({ dateKey, endMin: snapped.endMin }, dueAt)) return [];
     return {
       id: uid(),
       taskId,

@@ -1,4 +1,5 @@
 import { stampPlanDates } from "./aiStudyPlan";
+import { isPastDue } from "./due";
 import type { FreeWindow } from "./freeWindows";
 import { ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
 import { remainingMinutes } from "./studySessions";
@@ -10,6 +11,7 @@ export type StudyPlanResponse = {
   windows?: FreeWindow[];
   emergency?: boolean;
   noWindows?: boolean;
+  blocked?: "pastDue";
   onlyWindow?: FreeWindow;
   message?: string;
   error?: string;
@@ -20,6 +22,9 @@ export async function requestStudyPlan(input: {
   events: FixedEvent[];
   studySessions: StudySession[];
 }): Promise<StudyPlanResponse> {
+  if (isPastDue(input.task.dueAt)) {
+    return { ok: true, blocked: "pastDue", windows: [] };
+  }
   const response = await fetch("/api/study-plan", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -59,13 +64,24 @@ export async function planHoursForTask(input: {
   task: Task;
   events: FixedEvent[];
   studySessions: StudySession[];
-}): Promise<{ plan?: AiStudyPlan; windows: FreeWindow[]; noWindows?: boolean; emergency?: boolean }> {
+  now?: Date;
+}): Promise<{
+  plan?: AiStudyPlan;
+  windows: FreeWindow[];
+  noWindows?: boolean;
+  emergency?: boolean;
+  blocked?: "pastDue";
+}> {
+  if (isPastDue(input.task.dueAt, input.now)) {
+    return { blocked: "pastDue", windows: [] };
+  }
   const left = remainingMinutes(input.task, input.studySessions);
   const planTask = { ...input.task, remainingMinutes: left };
   const windows = windowsForTask({
     task: input.task,
     events: input.events,
     studySessions: input.studySessions,
+    now: input.now,
   });
   let remote: StudyPlanResponse;
   try {

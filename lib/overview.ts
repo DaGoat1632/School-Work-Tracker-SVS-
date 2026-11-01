@@ -8,6 +8,7 @@ import {
 import { isExamTask, nightBeforeKey, STUDY_EVENING } from "./freeWindows";
 import { weekLoad, afterSchoolStart } from "./plan";
 import { getDayDotStatus } from "./schedule";
+import { isPastDue } from "./due";
 import { remainingMinutes } from "./studySessions";
 import { addDays, formatWeekdayLong, isWeekend, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
@@ -262,6 +263,7 @@ export function eventsOnDay(state: AppState, day: Date) {
 }
 
 export function homeworkBadge(task: Task, state: AppState, now = new Date()): HomeworkBadge {
+  if (isPastDue(task.dueAt, now)) return "OK";
   const plan = createTaskPlan(task, state, now);
   const hours = (new Date(task.dueAt).getTime() - now.getTime()) / 3_600_000;
   if (plan.track === "overdue" || plan.track === "at_risk" || hours < 24) return "Urgent";
@@ -349,7 +351,7 @@ export function homeConflicts(state: AppState, now = new Date()) {
   const tonight = tonightWindow(state, now);
   const todayKey = toISODate(now);
   return [...state.tasks]
-    .filter((task) => !task.completed)
+    .filter((task) => !task.completed && !isPastDue(task.dueAt, now))
     .map((task) => {
       const plan = createTaskPlan(task, state, now);
       const dueToday = toISODate(new Date(task.dueAt)) === todayKey;
@@ -395,16 +397,23 @@ export function upcomingDeadlineRows(state: AppState, now = new Date(), limit = 
     .map((task) => {
       const due = startOfDay(new Date(task.dueAt));
       const days = Math.round((due.getTime() - startOfDay(now).getTime()) / 86_400_000);
+      const pastDue = isPastDue(task.dueAt, now);
       const badge = homeworkBadge(task, state, now);
-      const daysLabel =
-        days < 0 ? "Overdue" : days === 0 ? "Today" : days === 1 ? "Tomorrow" : `${days} days`;
+      const daysLabel = pastDue
+        ? "Past due"
+        : days === 0
+          ? "Today"
+          : days === 1
+            ? "Tomorrow"
+            : `${days} days`;
       const needed = remainingMinutes(task, state.studySessions ?? []);
       return {
         task,
         badge,
         days,
         daysLabel,
-        dueToday: days === 0,
+        pastDue,
+        dueToday: !pastDue && days === 0,
         neededLabel: needed < 60 ? `${needed} min needed` : `${hoursNice(needed)} needed`,
       };
     });

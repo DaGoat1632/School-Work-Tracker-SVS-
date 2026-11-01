@@ -104,8 +104,8 @@ export function confirmTaskComplete(state: AppState, taskId: string): AppState {
     tasks: state.tasks.map((task) =>
       task.id === taskId ? { ...task, completed: true, remainingMinutes: 0 } : task,
     ),
-    studySessions: (state.studySessions ?? []).map((session) =>
-      session.taskId === taskId ? { ...session, completed: true, skipped: false } : session,
+    studySessions: (state.studySessions ?? []).filter(
+      (session) => session.taskId !== taskId || session.completed,
     ),
   };
 }

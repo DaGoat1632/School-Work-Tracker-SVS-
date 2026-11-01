@@ -37,7 +37,7 @@ function pageCopy(pathname: string, name: string, search: URLSearchParams) {
   if (pathname.startsWith("/schedule/month")) {
     const month = parseMonthKey(search.get("month"));
     return {
-      title: "This month",
+      title: "Calendar",
       subtitle: `${monthLabel(month)} · activities, sports, and study sessions`,
     };
   }

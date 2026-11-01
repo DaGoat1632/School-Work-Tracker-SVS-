@@ -583,7 +583,7 @@ const essayWindows = windowsForTask({
   events: schoolSoccer.events,
   now: thursdayNight,
 });
-const essayPlan = buildLocalStudyPlan(historyNov2, essayWindows);
+const essayPlan = buildLocalStudyPlan(historyNov2, essayWindows, thursdayNight);
 const essayDays = new Set(essayPlan.plan.map((session) => session.dateKey));
 assert(
   "TEST 27 weekend days are free windows before Monday due",

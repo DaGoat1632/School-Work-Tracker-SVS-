@@ -6,7 +6,10 @@ import {
   scheduleForWeekPanel,
 } from "../lib/schedule";
 import { hoursLeftLabel } from "../lib/format";
+import { dropInvalidStudySessions, hoursNeededLabel, isPastDue } from "../lib/due";
 import { getActiveNav } from "../lib/nav";
+import { assertPlanBeforeDue, buildLocalStudyPlan, windowsForTask } from "../lib/placeStudyPlan";
+import { planHoursForTask } from "../lib/requestStudyPlan";
 import { eventsOnDay, homeworkConflictForDay } from "../lib/overview";
 import { findConflicts, generatePlanningNotifications } from "../lib/planning";
 import {
@@ -622,9 +625,147 @@ for (const [route, href] of navCases) {
   assert(`getActiveNav(${route}) is ${href}`, getActiveNav(route)?.href === href);
 }
 
-if (failures.length) {
-  console.error(failures.join("\n"));
-  process.exit(1);
-}
-console.log("Schedule identity tests passed.");
-console.log(built.rows.map((row) => `${row.kind}:${row.title}`).join(" | "));
+const nov1 = startOfDay(new Date("2026-11-01T12:00:00"));
+const spanishDue = combineDateAndTime(startOfDay(new Date("2026-09-25T08:00:00")), "08:00");
+const spanish = task({
+  id: "spanish",
+  title: "Spanish vocab quiz",
+  type: "quiz",
+  dueAt: spanishDue.toISOString(),
+  estimatedMinutes: 35,
+  remainingMinutes: 35,
+});
+const spanishLoaded = state({
+  tasks: [spanish],
+  studySessions: [
+    {
+      id: "spanish-oct31",
+      taskId: "spanish",
+      userId: "local",
+      day: "Saturday",
+      date: "Oct 31",
+      dateKey: "2026-10-31",
+      startTime: "9:00 AM",
+      endTime: "9:35 AM",
+      startMin: 9 * 60,
+      endMin: 9 * 60 + 35,
+      focus: "Vocab",
+      tip: "",
+      completed: false,
+      skipped: false,
+    },
+    {
+      id: "spanish-done",
+      taskId: "spanish",
+      userId: "local",
+      day: "Thursday",
+      date: "Sep 24",
+      dateKey: "2026-09-24",
+      startTime: "7:00 PM",
+      endTime: "7:20 PM",
+      startMin: 19 * 60,
+      endMin: 19 * 60 + 20,
+      focus: "Done already",
+      tip: "",
+      completed: true,
+      skipped: false,
+    },
+  ],
+});
+const cleaned = dropInvalidStudySessions(spanishLoaded, nov1);
+assert("Spanish Oct 31 open session is removed on load", !cleaned.studySessions.some((session) => session.id === "spanish-oct31"));
+assert("completed session before due is kept", cleaned.studySessions.some((session) => session.id === "spanish-done"));
+assert("Spanish is past due on Nov 1", isPastDue(spanish.dueAt, nov1));
+const pastDueNotes = generatePlanningNotifications(cleaned, nov1);
+assert(
+  "reminders show a gentle past-due message",
+  pastDueNotes.some((note) => note.message.includes("Move the date or mark it turned in")),
+);
+assert(
+  "no time completed shows min needed",
+  hoursNeededLabel(35, 35, 0) === "35 min needed",
+);
+assert(
+  "some time completed shows left of",
+  hoursNeededLabel(15, 35, 20) === hoursLeftLabel(15, 35),
+);
+
+const lateWindow = {
+  day: "Saturday",
+  date: "Oct 31",
+  dateKey: "2026-10-31",
+  start: "9:00 AM",
+  end: "11:00 AM",
+  startMin: 9 * 60,
+  endMin: 11 * 60,
+  hoursAvailable: 2,
+};
+const afterDuePlan = assertPlanBeforeDue(
+  {
+    plan: [
+      {
+        day: "Saturday",
+        date: "Oct 31",
+        dateKey: "2026-10-31",
+        startTime: "9:00 AM",
+        endTime: "9:35 AM",
+        duration: "35 min",
+        focus: "Vocab",
+        tip: "",
+      },
+    ],
+    totalPrepTime: "35 min",
+    readyBy: "",
+    warningMessage: null,
+    encouragement: "",
+  },
+  spanish.dueAt,
+);
+assert("planner drops sessions ending after dueAt", afterDuePlan.plan.length === 0);
+assert(
+  "local plan ignores windows after dueAt",
+  buildLocalStudyPlan(spanish, [lateWindow]).plan.length === 0,
+);
+assert(
+  "past-due windows are empty",
+  windowsForTask({ task: spanish, events: [], now: nov1 }).length === 0,
+);
+
+const movedDue = combineDateAndTime(startOfDay(new Date("2026-10-30T23:59:00")), "23:59").toISOString();
+const afterMove = dropInvalidStudySessions(
+  {
+    ...spanishLoaded,
+    tasks: [{ ...spanish, dueAt: movedDue }],
+  },
+  nov1,
+);
+assert(
+  "changing due date clears sessions after the new date",
+  !afterMove.studySessions.some((session) => session.id === "spanish-oct31") &&
+    afterMove.studySessions.some((session) => session.id === "spanish-done"),
+);
+
+void (async () => {
+  const fetchCalls: unknown[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (...args: unknown[]) => {
+    fetchCalls.push(args[0]);
+    throw new Error("AI should not be called");
+  }) as typeof fetch;
+  const blocked = await planHoursForTask({
+    task: spanish,
+    events: [],
+    studySessions: [],
+    now: nov1,
+  });
+  globalThis.fetch = originalFetch;
+  assert("past-due task returns blocked: pastDue", blocked.blocked === "pastDue");
+  assert("past-due planning makes no AI call", fetchCalls.length === 0);
+
+  if (failures.length) {
+    console.error(failures.join("\n"));
+    process.exit(1);
+  }
+  console.log("Schedule identity tests passed.");
+  console.log(built.rows.map((row) => `${row.kind}:${row.title}`).join(" | "));
+})();

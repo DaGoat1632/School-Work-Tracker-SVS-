@@ -567,6 +567,21 @@ textarea {
   color: var(--conflict);
 }
 
+.badge-count.past-due {
+  background: var(--soon-bg);
+  color: #c48412;
+}
+
+.past-due-tag {
+  display: inline-flex;
+  margin-top: 0.2rem;
+  border-radius: 999px;
+  padding: 0.12rem 0.5rem;
+  font-size: 0.72rem;
+  background: var(--soon-bg);
+  color: #c48412;
+}
+
 .week-strip {
   display: flex;
   gap: 8px;

@@ -1,7 +1,7 @@
 export const NAV_ITEMS = [
   { href: "/", label: "Home" },
   { href: "/schedule/week", label: "This week" },
-  { href: "/schedule/month", label: "This month" },
+  { href: "/schedule/month", label: "Calendar" },
   { href: "/homework", label: "Homework" },
   { href: "/activities", label: "Activities" },
   { href: "/reminders", label: "Reminders" },

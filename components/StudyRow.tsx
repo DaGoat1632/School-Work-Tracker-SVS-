@@ -20,16 +20,18 @@ export function StudyRow({ row }: { row: DayScheduleRow }) {
         <p className="text-sm">{row.title}</p>
         <p className="text-xs text-[var(--ink-soft)]">{time}</p>
       </div>
-      <button
-        type="button"
-        className="schedule-done"
-        aria-label={label}
-        aria-pressed={done}
-        onClick={() => toggleSessionCompleted(row.sessionId!)}
-      >
-        <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
-        Done
-      </button>
+      {!row.taskCompleted && (
+        <button
+          type="button"
+          className="schedule-done"
+          aria-label={label}
+          aria-pressed={done}
+          onClick={() => toggleSessionCompleted(row.sessionId!)}
+        >
+          <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
+          Done
+        </button>
+      )}
     </li>
   );
 }

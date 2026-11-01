@@ -24,6 +24,7 @@ export type DayScheduleRow = {
   travelBefore?: ScheduleTravel;
   travelAfter?: ScheduleTravel;
   completed?: boolean;
+  taskCompleted?: boolean;
   detail?: string;
 };
 
@@ -221,6 +222,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       sessionId: session.id,
       taskId: session.taskId,
       completed: Boolean(session.completed || task?.completed),
+      taskCompleted: Boolean(task?.completed),
       detail: session.focus,
     });
   }

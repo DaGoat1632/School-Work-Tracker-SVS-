@@ -85,7 +85,9 @@ export function HomeDashboard() {
               {deadlines.map((row) => (
                 <li key={row.task.id} className="flex items-start gap-3">
                   <span
-                    className={`dot mt-1.5 ${row.badge === "Urgent" ? "urgent" : row.badge === "Soon" ? "soon" : "ok"}`}
+                    className={`dot mt-1.5 ${
+                      row.pastDue ? "soon" : row.badge === "Urgent" ? "urgent" : row.badge === "Soon" ? "soon" : "ok"
+                    }`}
                   />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm">{row.task.title}</p>
@@ -97,7 +99,12 @@ export function HomeDashboard() {
                       <p className="text-xs text-[var(--ink-soft)]">{row.neededLabel}</p>
                     )}
                   </div>
-                  <span className="text-sm text-[var(--ink-soft)]">{row.daysLabel}</span>
+                  <span
+                    className="text-sm"
+                    style={row.pastDue ? { color: "var(--warn)" } : { color: "var(--ink-soft)" }}
+                  >
+                    {row.daysLabel}
+                  </span>
                 </li>
               ))}
             </ul>
