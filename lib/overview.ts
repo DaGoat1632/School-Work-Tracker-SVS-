@@ -535,6 +535,19 @@ export function freeMinutesLabel(minutes: number): string {
   return `${hoursNice(minutes)} free`;
 }
 
+export function weekStudyWindows(state: AppState, monday: Date) {
+  return weekDays(monday)
+    .map((day) => {
+      const slot = firstEveningSlot(state, day);
+      if (!slot || slot.minutes < 60) return null;
+      return {
+        key: toISODate(day),
+        label: `${formatWeekdayLong(weekday(day))} evening · ${hoursNice(slot.minutes)} free`,
+      };
+    })
+    .filter((item): item is { key: string; label: string } => item != null);
+}
+
 export function isOpenCalendarDay(state: AppState, day: Date): boolean {
   const events = eventsOnDay(state, day);
   const homeworkDue = state.tasks.some(

@@ -1,22 +1,18 @@
 "use client";
 
-import { useMemo } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ScheduleDayDetail } from "@/components/ScheduleDayDetail";
+import { DayColumn } from "@/components/DayColumn";
 import { ScheduleRangeNav } from "@/components/ScheduleRangeNav";
-import { weekDays } from "@/lib/overview";
-import { conflictsForDisplayedRange } from "@/lib/planning";
-import { getDayDotStatus } from "@/lib/schedule";
+import { homeConflicts, weekDays, weekStudyWindows } from "@/lib/overview";
 import { useStore } from "@/lib/store";
 import {
   addDays,
-  formatWeekdayLong,
   parseISODate,
   startOfWeek,
   toISODate,
   viewedWeekMonday,
   weekOffsetFrom,
-  weekday,
   weekTitle,
   weekViewHref,
 } from "@/lib/time";
@@ -32,20 +28,15 @@ export function WeekBoard() {
   const week = weekOffsetFrom(viewedWeekMonday(params.get("week"), now), now);
   const monday = addDays(thisMonday, week * 7);
   const days = weekDays(monday);
-  const mondayKey = toISODate(monday);
   const dayFromUrl = parseISODate(params.get("day"));
   const selectedKey =
     dayFromUrl && days.some((day) => toISODate(day) === toISODate(dayFromUrl))
       ? toISODate(dayFromUrl)
       : week === 0
         ? todayKey
-        : mondayKey;
-  const selected = days.find((day) => toISODate(day) === selectedKey) ?? days[0];
-  const overlapDays = useMemo(() => {
-    const view = weekDays(monday);
-    const hits = conflictsForDisplayedRange(state, view[0], view[6]);
-    return new Set(hits.map((hit) => hit.dateKey));
-  }, [state.events, state.studySessions, mondayKey]);
+        : toISODate(monday);
+  const windows = weekStudyWindows(state, monday);
+  const warnings = week === 0 ? homeConflicts(state, now) : [];
 
   function go(nextWeek: number, dayKey: string, history: "push" | "replace" = "replace") {
     const href = weekViewHref(nextWeek, dayKey);
@@ -57,9 +48,7 @@ export function WeekBoard() {
     <div className="space-y-4">
       <ScheduleRangeNav />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-lg">{weekTitle(monday, now)}</p>
-        </div>
+        <p className="text-lg">{weekTitle(monday, now)}</p>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -88,34 +77,48 @@ export function WeekBoard() {
         </div>
       </div>
 
-      <section className="week-strip" aria-label={weekTitle(monday, now)}>
+      {warnings.map((item) => (
+        <div key={item.id} className="home-warn">
+          ⚠ {item.text}
+        </div>
+      ))}
+
+      <div className="flex flex-wrap gap-2">
+        <Link href="/add/work" className="btn work">
+          + Task
+        </Link>
+        <Link href="/activities" className="btn secondary">
+          + Activity
+        </Link>
+      </div>
+
+      <section className="week-board" aria-label={weekTitle(monday, now)}>
         {days.map((day) => {
           const key = toISODate(day);
-          const dot = getDayDotStatus(key, state, overlapDays.has(key));
-          const dayConflict = dot === "red";
-          const isSelected = key === selectedKey;
-          const isToday = key === todayKey;
-          const isPast = key < todayKey;
           return (
-            <button
+            <DayColumn
               key={key}
-              type="button"
-              aria-pressed={isSelected}
-              aria-current={isToday ? "date" : undefined}
-              aria-label={`${formatWeekdayLong(weekday(day))} ${day.getDate()}`}
-              className={`week-cell ${isToday ? "today" : ""} ${isSelected ? "selected" : ""} ${isPast ? "past" : ""} ${dayConflict ? "conflict" : ""}`}
-              onClick={() => go(week, key)}
-            >
-              <p className="dow">{formatWeekdayLong(weekday(day)).slice(0, 3)}</p>
-              <p className="num">{day.getDate()}</p>
-              <div className={`week-dot ${dot}`} />
-            </button>
+              day={day}
+              today={key === todayKey}
+              selected={key === selectedKey}
+              onSelect={() => go(week, key)}
+            />
           );
         })}
       </section>
-      <p className="week-legend">Red overlap, Amber due or study, Orange activity, Green mostly free.</p>
 
-      <ScheduleDayDetail day={selected} now={now} surface="week" />
+      {windows.length > 0 && (
+        <section>
+          <p className="week-windows-label">Best study windows this week</p>
+          <div className="week-windows">
+            {windows.map((item) => (
+              <span key={item.key} className="week-window-chip">
+                {item.label}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

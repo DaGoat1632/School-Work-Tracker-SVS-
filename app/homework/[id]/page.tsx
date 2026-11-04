@@ -13,7 +13,7 @@ import { formatDue } from "@/lib/time";
 
 export default function TaskDetailPage() {
   const params = useParams<{ id: string }>();
-  const { state, addPlanToSchedule, saveAiPlan, toggleSessionCompleted } = useStore();
+  const { state, addPlanToSchedule, saveAiPlan, clickSessionDone } = useStore();
   const task = state.tasks.find((item) => item.id === params.id);
   const sessions = state.studySessions.filter((session) => session.taskId === params.id);
   const [busy, setBusy] = useState(false);
@@ -86,7 +86,7 @@ export default function TaskDetailPage() {
                   type="checkbox"
                   className="round-check"
                   checked={session.completed}
-                  onChange={() => toggleSessionCompleted(session.id)}
+                  onChange={() => clickSessionDone(session.id)}
                   aria-label={`Mark ${session.focus} done`}
                 />
                 <div>

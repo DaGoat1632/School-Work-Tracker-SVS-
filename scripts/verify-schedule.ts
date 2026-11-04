@@ -14,6 +14,8 @@ import { eventsOnDay, homeworkConflictForDay } from "../lib/overview";
 import { findConflicts, generatePlanningNotifications } from "../lib/planning";
 import {
   carrySessionProgress,
+  clickSessionDone,
+  completeAllSessionsForTask,
   completedMinutes,
   remainingMinutes,
   dismissCompletePrompt,
@@ -73,6 +75,7 @@ function state(overrides: Partial<AppState> = {}): AppState {
     dismissedNotificationIds: [],
     dismissedCompletePromptIds: [],
     completePromptTaskId: null,
+    sessionDonePromptId: null,
     ...overrides,
   };
 }
@@ -241,16 +244,28 @@ const weekendPlan = state({
     },
   ],
 });
-const chemDone = toggleSessionCompleted(weekendPlan, "chem-sat");
+const chemAsk = clickSessionDone(weekendPlan, "chem-sat");
+assert("done with other open sessions asks which to mark", chemAsk.sessionDonePromptId === "chem-sat");
 assert(
-  "done on one day marks every planned day for the task",
-  chemDone.studySessions.filter((session) => session.taskId === "chem").every((session) => session.completed),
+  "ask does not mark sibling sessions yet",
+  chemAsk.studySessions.every((session) => !session.completed),
+);
+const chemThis = toggleSessionCompleted(chemAsk, "chem-sat");
+assert(
+  "only this session marks the clicked day",
+  chemThis.studySessions.find((session) => session.id === "chem-sat")?.completed === true,
 );
 assert(
-  "Sunday study is struck after Saturday Done",
-  scheduleForWeekPanel(chemDone, startOfDay(new Date("2026-11-01T12:00:00"))).rows.find(
-    (row) => row.sessionId === "chem-sun",
-  )?.completed === true,
+  "other planned days still show after only this session",
+  chemThis.studySessions.find((session) => session.id === "chem-sun")?.completed === false &&
+    scheduleForWeekPanel(chemThis, startOfDay(new Date("2026-11-01T12:00:00"))).rows.find(
+      (row) => row.sessionId === "chem-sun",
+    )?.completed === false,
+);
+const chemAll = completeAllSessionsForTask(chemAsk, "chem");
+assert(
+  "all sessions marks every planned day for the task",
+  chemAll.studySessions.filter((session) => session.taskId === "chem").every((session) => session.completed),
 );
 
 function studyCompleted(state: AppState, day: Date) {
@@ -344,7 +359,7 @@ assert(
   marked.tasks.find((item) => item.id === "history")?.completed === false,
 );
 
-const allDone = toggleSessionCompleted(
+const allDone = completeAllSessionsForTask(
   {
     ...fixture,
     studySessions: [
@@ -358,7 +373,7 @@ const allDone = toggleSessionCompleted(
       },
     ],
   },
-  "sess-history",
+  "history",
 );
 const finished = allDone;
 assert(

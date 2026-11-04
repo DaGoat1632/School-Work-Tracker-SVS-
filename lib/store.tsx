@@ -20,6 +20,9 @@ import {
   confirmTaskComplete as confirmTaskCompleteState,
   dismissCompletePrompt as dismissCompletePromptState,
   requestCompleteConfirm as requestCompleteConfirmState,
+  clickSessionDone as clickSessionDoneState,
+  completeAllSessionsForTask,
+  dismissSessionDonePrompt as dismissSessionDonePromptState,
   toggleSessionCompleted as toggleSessionCompletedState,
 } from "./studySessions";
 import { dropInvalidStudySessions, isPastDue } from "./due";
@@ -48,6 +51,7 @@ const EMPTY_STATE: AppState = {
   dismissedNotificationIds: [],
   dismissedCompletePromptIds: [],
   completePromptTaskId: null,
+  sessionDonePromptId: null,
 };
 
 const STORAGE_KEY = "stride-student-planner-v2";
@@ -107,6 +111,9 @@ type StoreValue = {
   addPlanToSchedule: (taskId: string) => void;
   updateStudySession: (id: string, patch: Partial<StudySession>) => void;
   toggleSessionCompleted: (sessionId: string) => void;
+  clickSessionDone: (sessionId: string) => void;
+  completeAllTaskSessions: (taskId: string) => void;
+  dismissSessionDonePrompt: () => void;
   addEvent: (input: Omit<FixedEvent, "id">) => void;
   updateEvent: (id: string, patch: Partial<FixedEvent>) => void;
   removeEvent: (id: string) => void;
@@ -229,6 +236,7 @@ function loadState(): AppState {
       dismissedNotificationIds: parsed.dismissedNotificationIds ?? [],
       dismissedCompletePromptIds: parsed.dismissedCompletePromptIds ?? [],
       completePromptTaskId: parsed.completePromptTaskId ?? null,
+      sessionDonePromptId: null,
       studySessions: (parsed.studySessions ?? []).map((session) => ({
         ...session,
         userId: session.userId || "local",
@@ -429,6 +437,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       toggleSessionCompleted: (sessionId) => {
         setState((current) => toggleSessionCompletedState(current, sessionId));
+      },
+      clickSessionDone: (sessionId) => {
+        setState((current) => clickSessionDoneState(current, sessionId));
+      },
+      completeAllTaskSessions: (taskId) => {
+        setState((current) => completeAllSessionsForTask(current, taskId));
+      },
+      dismissSessionDonePrompt: () => {
+        setState((current) => dismissSessionDonePromptState(current));
       },
       addEvent: (input) => {
         setState((current) => ({

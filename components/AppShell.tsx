@@ -13,6 +13,8 @@ import {
   IconWeek,
 } from "@/components/Icons";
 import { CompleteTaskPrompt } from "@/components/CompleteTaskPrompt";
+import { SessionDonePrompt } from "@/components/SessionDonePrompt";
+import { useVoiceUi, VoiceUiProvider } from "@/components/VoiceAssistant";
 import { getActiveNav, NAV_ITEMS } from "@/lib/nav";
 import { useStore } from "@/lib/store";
 import { monthLabel, parseMonthKey, viewedWeekMonday, weekRangeLabel } from "@/lib/time";
@@ -73,7 +75,16 @@ function pageCopy(pathname: string, name: string, search: URLSearchParams) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <VoiceUiProvider>
+      <AppShellBody>{children}</AppShellBody>
+    </VoiceUiProvider>
+  );
+}
+
+function AppShellBody({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const voice = useVoiceUi();
   const search = useSearchParams();
   const { state, hydrated } = useStore();
   const name = state.preferences.studentName || "there";
@@ -112,11 +123,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <button type="button" className="voice-btn mt-auto" aria-label="Add by voice, coming soon">
+        <button
+          type="button"
+          className="voice-btn mt-auto"
+          aria-label="Talk to Schedi"
+          onClick={() => voice.open()}
+        >
           <span className="sidebar-icon mt-0.5" style={{ color: "var(--orange)" }}>
             <IconMic />
           </span>
-          <span className="text-sm leading-snug">Say it — add anything by voice</span>
+          <span className="text-sm leading-snug">Say it — add or ask by voice</span>
         </button>
       </aside>
 
@@ -150,7 +166,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="main">
           {hydrated ? children : <p className="text-[var(--ink-soft)]">Loading…</p>}
         </div>
-        {hydrated ? <CompleteTaskPrompt /> : null}
+        {hydrated ? (
+          <>
+            <CompleteTaskPrompt />
+            <SessionDonePrompt />
+          </>
+        ) : null}
       </div>
     </div>
   );

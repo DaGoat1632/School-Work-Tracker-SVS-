@@ -98,5 +98,6 @@ export function createSeedState(): AppState {
     dismissedNotificationIds: [],
     dismissedCompletePromptIds: [],
     completePromptTaskId: null,
+    sessionDonePromptId: null,
   };
 }

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "npx tsx scripts/verify-planning.ts && npx tsx scripts/verify-schedule.ts"
+    "test": "npx tsx scripts/verify-planning.ts && npx tsx scripts/verify-schedule.ts && npx tsx scripts/verify-voice.ts"
   },
   "dependencies": {
     "next": "^16.0.0",

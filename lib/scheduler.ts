@@ -127,6 +127,7 @@ function emptyPlannerState(prefs: Preferences, events: FixedEvent[]): AppState {
     dismissedNotificationIds: [],
     dismissedCompletePromptIds: [],
     completePromptTaskId: null,
+    sessionDonePromptId: null,
   };
 }
 

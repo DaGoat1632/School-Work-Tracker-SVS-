@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ScheduleRows } from "@/components/ScheduleRows";
+import { ScheduleEventCard } from "@/components/DayColumn";
 import {
   homeConflicts,
   homeLoad,
@@ -10,8 +10,9 @@ import {
   upcomingDeadlineRows,
   weekTaskStats,
 } from "@/lib/overview";
-import { scheduleForHome } from "@/lib/schedule";
+import { listDayOverlaps, scheduleForHome } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
+import { toISODate } from "@/lib/time";
 
 export function HomeDashboard() {
   const { state } = useStore();
@@ -22,6 +23,9 @@ export function HomeDashboard() {
   const streak = studyStreak(state, now);
   const deadlines = upcomingDeadlineRows(state, now, 6);
   const today = scheduleForHome(state, now);
+  const conflictIds = new Set(
+    listDayOverlaps(toISODate(now), state).flatMap((hit) => [hit.leftId, hit.rightId]),
+  );
   const conflicts = homeConflicts(state, now);
   const urgentCount = deadlines.filter((row) => row.badge === "Urgent").length;
 
@@ -112,16 +116,26 @@ export function HomeDashboard() {
         </article>
 
         <article className="card p-5">
-          <h2 className="mb-3 text-lg">Today&apos;s schedule</h2>
-          {today.rows.length === 0 ? (
-            <div className="text-sm text-[var(--ink-soft)]">
-              <p>Add your activities to see today&apos;s schedule</p>
-              <Link href="/activities" className="mt-2 inline-block text-sm" style={{ color: "var(--orange)" }}>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-lg">Today&apos;s schedule</h2>
+            {today.rows.length === 0 && (
+              <Link href="/activities" className="text-sm" style={{ color: "var(--orange)" }}>
                 + Add activity
               </Link>
-            </div>
+            )}
+          </div>
+          {today.rows.length === 0 ? (
+            <p className="text-sm text-[var(--ink-soft)]">Add your activities to see today&apos;s schedule</p>
           ) : (
-            <ScheduleRows rows={today.rows} layout="home" />
+            <div className="today-stack">
+              {today.rows.map((row) => (
+                <ScheduleEventCard
+                  key={row.id}
+                  row={row}
+                  conflict={conflictIds.has(row.sessionId ?? row.activityId ?? row.id)}
+                />
+              ))}
+            </div>
           )}
         </article>
       </section>

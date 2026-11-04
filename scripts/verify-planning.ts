@@ -58,6 +58,7 @@ function state(overrides: Partial<AppState> = {}): AppState {
     dismissedNotificationIds: [],
     dismissedCompletePromptIds: [],
     completePromptTaskId: null,
+    sessionDonePromptId: null,
     ...overrides,
   };
 }

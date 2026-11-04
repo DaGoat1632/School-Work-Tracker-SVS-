@@ -5,6 +5,7 @@ import { useStore } from "@/lib/store";
 
 export function CompleteTaskPrompt() {
   const { state, confirmTaskComplete, dismissCompletePrompt } = useStore();
+  if (state.sessionDonePromptId) return null;
   const task = taskAwaitingCompleteConfirm(state);
   if (!task) return null;
 

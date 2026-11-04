@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { IconMic } from "@/components/Icons";
+import { useVoiceUi } from "@/components/VoiceAssistant";
 import {
   NoFreeTimeModal,
   PlanFallbackModal,
@@ -49,6 +50,7 @@ function pause(ms: number) {
 
 export function TaskForm() {
   const { addTask, saveAiPlan, addPlanToSchedule, state } = useStore();
+  const voice = useVoiceUi();
   const [title, setTitle] = useState("");
   const [className, setClassName] = useState("");
   const [type, setType] = useState<TaskType>("homework");
@@ -145,7 +147,8 @@ export function TaskForm() {
       <button
         type="button"
         className="voice-box flex w-full items-center gap-3 text-left"
-        aria-label="Add by voice, coming soon"
+        aria-label="Talk to Schedi"
+        onClick={() => voice.open()}
       >
         <span style={{ color: "var(--orange)" }}>
           <IconMic />

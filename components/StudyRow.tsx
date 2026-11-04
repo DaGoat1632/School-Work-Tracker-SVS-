@@ -5,7 +5,7 @@ import type { DayScheduleRow } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
 
 export function StudyRow({ row }: { row: DayScheduleRow }) {
-  const { toggleSessionCompleted } = useStore();
+  const { clickSessionDone } = useStore();
   if (row.kind !== "study" || !row.sessionId) return null;
 
   const time =
@@ -26,7 +26,7 @@ export function StudyRow({ row }: { row: DayScheduleRow }) {
           className="schedule-done"
           aria-label={label}
           aria-pressed={done}
-          onClick={() => toggleSessionCompleted(row.sessionId!)}
+          onClick={() => clickSessionDone(row.sessionId!)}
         >
           <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
           Done

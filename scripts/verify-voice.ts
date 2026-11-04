@@ -1,0 +1,182 @@
+import { interpretVoice } from "../lib/voice";
+import { DEFAULT_PREFERENCES, type AppState, type Task } from "../lib/types";
+import { combineDateAndTime, startOfDay } from "../lib/time";
+
+function assert(name: string, ok: boolean, detail = "") {
+  if (!ok) {
+    console.error(`FAIL ${name}${detail ? ` — ${detail}` : ""}`);
+    process.exitCode = 1;
+  }
+}
+
+function task(partial: Partial<Task> & Pick<Task, "id" | "title" | "dueAt">): Task {
+  return {
+    className: "",
+    type: "homework",
+    estimatedMinutes: 60,
+    remainingMinutes: 60,
+    difficulty: "medium",
+    priority: "medium",
+    canSplit: true,
+    completed: false,
+    createdAt: "2026-11-01T12:00:00.000Z",
+    aiPlan: null,
+    planAddedToSchedule: false,
+    planGeneratedAt: null,
+    ...partial,
+  };
+}
+
+function state(overrides: Partial<AppState> = {}): AppState {
+  return {
+    preferences: DEFAULT_PREFERENCES,
+    events: [],
+    tasks: [],
+    blocks: [],
+    studySessions: [],
+    warnings: [],
+    lastPlannedAt: null,
+    planReady: false,
+    dismissedNotificationIds: [],
+    dismissedCompletePromptIds: [],
+    completePromptTaskId: null,
+    sessionDonePromptId: null,
+    ...overrides,
+  };
+}
+
+const now = startOfDay(new Date("2026-11-01T12:00:00"));
+const fixture = state({
+  tasks: [
+    task({
+      id: "spanish",
+      title: "Spanish vocab quiz",
+      type: "quiz",
+      dueAt: combineDateAndTime(new Date("2026-11-01T08:00:00"), "08:00").toISOString(),
+    }),
+    task({
+      id: "chem",
+      title: "Chem lab report",
+      dueAt: combineDateAndTime(new Date("2026-11-04T21:00:00"), "21:00").toISOString(),
+    }),
+    task({
+      id: "done",
+      title: "Finished worksheet",
+      completed: true,
+      dueAt: combineDateAndTime(new Date("2026-11-03T21:00:00"), "21:00").toISOString(),
+    }),
+  ],
+  events: [
+    {
+      id: "soccer",
+      title: "Soccer practice",
+      category: "sports",
+      startTime: "16:00",
+      endTime: "17:30",
+      daysOfWeek: [2, 4],
+      travelMinutesBefore: 15,
+      travelMinutesAfter: 15,
+    },
+  ],
+});
+
+const soccer = interpretVoice("add basketball practice Tuesday from 7 to 9 pm", fixture, now);
+assert("adds a one-off event", soccer.kind === "add_event");
+if (soccer.kind === "add_event") {
+  assert("event title", soccer.event.title.toLowerCase().includes("basketball"));
+  assert("event start is 19:00", soccer.event.startTime === "19:00", soccer.event.startTime);
+  assert("event end is 21:00", soccer.event.endTime === "21:00", soccer.event.endTime);
+  assert("Tuesday is a date not a repeat", soccer.event.specificDate === "2026-11-03", soccer.event.specificDate);
+  assert("sports travel", soccer.event.travelMinutesBefore === 15);
+}
+
+const repeating = interpretVoice("add soccer every Monday and Wednesday from 4 to 6", fixture, now);
+assert("repeating event uses weekdays", repeating.kind === "add_event");
+if (repeating.kind === "add_event") {
+  assert(
+    "Monday and Wednesday stored",
+    repeating.event.daysOfWeek.join(",") === "1,3",
+    repeating.event.daysOfWeek.join(","),
+  );
+}
+
+const homework = interpretVoice("add a history essay due Friday one hour", fixture, now);
+assert("adds homework", homework.kind === "add_task");
+if (homework.kind === "add_task") {
+  assert("task title", homework.task.title.toLowerCase().includes("history"));
+  assert("task minutes", homework.task.estimatedMinutes === 60, String(homework.task.estimatedMinutes));
+  const dueDay = new Date(homework.task.dueAt);
+  assert(
+    "due Friday",
+    dueDay.getFullYear() === 2026 && dueDay.getMonth() === 10 && dueDay.getDate() === 6,
+    homework.task.dueAt,
+  );
+}
+
+const due = interpretVoice("when is Spanish quiz due", fixture, now);
+assert("finds Spanish due date", due.kind === "answer" && /spanish/i.test(due.reply) && /due/i.test(due.reply), due.kind === "answer" ? due.reply : due.kind);
+
+const assignment = interpretVoice("when is this assignment due", fixture, now);
+assert("generic assignment uses soonest task", assignment.kind === "answer" && /spanish/i.test(assignment.reply));
+
+const free = interpretVoice("how much free time do I have this week", fixture, now);
+assert("answers weekly free time", free.kind === "answer" && /this week/i.test(free.reply), free.kind === "answer" ? free.reply : free.kind);
+
+const tonight = interpretVoice("how much free time do I have tonight", fixture, now);
+assert("answers tonight free time", tonight.kind === "answer" && /tonight/i.test(tonight.reply));
+
+const leftWeek = interpretVoice("how many assignments do I have left this week", fixture, now);
+assert(
+  "counts assignments due this week",
+  leftWeek.kind === "answer" &&
+    /1 assignment/.test(leftWeek.reply) &&
+    /spanish/i.test(leftWeek.reply) &&
+    !/chem/i.test(leftWeek.reply),
+  leftWeek.kind === "answer" ? leftWeek.reply : leftWeek.kind,
+);
+
+const leftAll = interpretVoice("how many assignments do I have left", fixture, now);
+assert(
+  "counts all open assignments",
+  leftAll.kind === "answer" && /2 assignments/.test(leftAll.reply),
+  leftAll.kind === "answer" ? leftAll.reply : leftAll.kind,
+);
+
+const leftQuizzes = interpretVoice("how many quizzes do I have left this week", fixture, now);
+assert(
+  "filters quizzes this week",
+  leftQuizzes.kind === "answer" && /1 quiz/.test(leftQuizzes.reply) && /spanish/i.test(leftQuizzes.reply),
+  leftQuizzes.kind === "answer" ? leftQuizzes.reply : leftQuizzes.kind,
+);
+
+const leftNext = interpretVoice("how many assignments do I have left next week", fixture, now);
+assert(
+  "counts assignments due next week",
+  leftNext.kind === "answer" && /1 assignment/.test(leftNext.reply) && /chem/i.test(leftNext.reply),
+  leftNext.kind === "answer" ? leftNext.reply : leftNext.kind,
+);
+
+const whatsDue = interpretVoice("what's due this week", fixture, now);
+assert(
+  "lists due dates this week",
+  whatsDue.kind === "answer" && /spanish/i.test(whatsDue.reply) && !/chem/i.test(whatsDue.reply),
+  whatsDue.kind === "answer" ? whatsDue.reply : whatsDue.kind,
+);
+
+const changeDue = interpretVoice("change the spanish quiz due date to Friday", fixture, now);
+assert("changes an existing due date", changeDue.kind === "set_due", changeDue.kind);
+if (changeDue.kind === "set_due") {
+  assert("targets Spanish", changeDue.taskId === "spanish", changeDue.taskId);
+  const moved = new Date(changeDue.dueAt);
+  assert(
+    "moves due to Friday",
+    moved.getFullYear() === 2026 && moved.getMonth() === 10 && moved.getDate() === 6,
+    changeDue.dueAt,
+  );
+}
+
+if (process.exitCode) {
+  console.error("Voice tests failed.");
+} else {
+  console.log("Voice tests passed.");
+}

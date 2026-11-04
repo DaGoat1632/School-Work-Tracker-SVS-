@@ -148,6 +148,7 @@ export type AppState = {
   dismissedNotificationIds: string[];
   dismissedCompletePromptIds: string[];
   completePromptTaskId: string | null;
+  sessionDonePromptId: string | null;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {

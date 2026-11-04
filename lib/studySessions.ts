@@ -20,32 +20,71 @@ export function remainingMinutes(
   return Math.max(0, (task.estimatedMinutes || 0) - completedMinutes(task.id, sessions));
 }
 
-export function toggleSessionCompleted(state: AppState, sessionId: string): AppState {
-  const sessions = state.studySessions ?? [];
-  const session = sessions.find((item) => item.id === sessionId);
-  if (!session) return state;
-
-  const completed = !session.completed;
-  const studySessions = sessions.map((item) =>
-    item.taskId === session.taskId ? { ...item, completed, skipped: false } : item,
-  );
+function withRemainingPrompt(
+  state: AppState,
+  taskId: string,
+  studySessions: StudySession[],
+  completed: boolean,
+): AppState {
   const left = remainingMinutes(
-    state.tasks.find((task) => task.id === session.taskId) ?? {
-      id: session.taskId,
-      estimatedMinutes: 0,
-    },
+    state.tasks.find((task) => task.id === taskId) ?? { id: taskId, estimatedMinutes: 0 },
     studySessions,
   );
   return {
     ...state,
     studySessions,
+    sessionDonePromptId: null,
     completePromptTaskId:
       completed && left === 0
-        ? session.taskId
-        : state.completePromptTaskId === session.taskId
+        ? taskId
+        : state.completePromptTaskId === taskId
           ? null
           : (state.completePromptTaskId ?? null),
   };
+}
+
+export function openSessionsForTask(state: AppState, taskId: string): StudySession[] {
+  return (state.studySessions ?? []).filter(
+    (session) => session.taskId === taskId && !session.completed && !session.skipped,
+  );
+}
+
+export function toggleSessionCompleted(state: AppState, sessionId: string): AppState {
+  const sessions = state.studySessions ?? [];
+  const session = sessions.find((item) => item.id === sessionId);
+  if (!session) return state;
+  const completed = !session.completed;
+  const studySessions = sessions.map((item) =>
+    item.id === sessionId ? { ...item, completed, skipped: false } : item,
+  );
+  return withRemainingPrompt(state, session.taskId, studySessions, completed);
+}
+
+export function completeAllSessionsForTask(state: AppState, taskId: string): AppState {
+  const studySessions = (state.studySessions ?? []).map((item) =>
+    item.taskId === taskId ? { ...item, completed: true, skipped: false } : item,
+  );
+  return withRemainingPrompt(state, taskId, studySessions, true);
+}
+
+export function clickSessionDone(state: AppState, sessionId: string): AppState {
+  const sessions = state.studySessions ?? [];
+  const session = sessions.find((item) => item.id === sessionId);
+  if (!session) return state;
+  if (session.completed) return toggleSessionCompleted(state, sessionId);
+  const others = openSessionsForTask(state, session.taskId).filter((item) => item.id !== sessionId);
+  if (others.length > 0) return { ...state, sessionDonePromptId: sessionId };
+  return toggleSessionCompleted(state, sessionId);
+}
+
+export function sessionAwaitingDoneChoice(state: AppState): StudySession | null {
+  const id = state.sessionDonePromptId;
+  if (!id) return null;
+  return (state.studySessions ?? []).find((session) => session.id === id && !session.completed) ?? null;
+}
+
+export function dismissSessionDonePrompt(state: AppState): AppState {
+  return { ...state, sessionDonePromptId: null };
 }
 
 export function carrySessionProgress(
