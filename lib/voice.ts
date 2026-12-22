@@ -1,6 +1,14 @@
 import { isDueDateTimePast, isPastDue, PAST_DUE_VOICE_MESSAGE } from "./due";
 import { formatClockRange } from "./format";
-import { dayFreeMinutes, FREE_TODAY_HEADING, hoursNice, tonightWindow, weekDays } from "./overview";
+import {
+  dayFreeMinutes,
+  FREE_TODAY_HEADING,
+  hoursNice,
+  speakCasualClock,
+  suggestedStudyStartMin,
+  tonightWindow,
+  weekDays,
+} from "./overview";
 import { detectAllTimeConflicts } from "./planning";
 import { remainingMinutes } from "./studySessions";
 import { scheduleForHome } from "./schedule";
@@ -175,6 +183,8 @@ Return ONLY JSON with this shape:
 
 Rules:
 - Use only facts above for answers. Do not invent times or due dates.
+- Replies are short, warm, and spoken aloud. One or two sentences. Example: "You've got your lab report due tonight. Want to start it at 6?"
+- Do not list past-due work unless asked. After upcoming work, you may add: "Want to hear what's past due?"
 - how many assignments/homework left in a period: count incomplete tasks due in that window.
 - what's due / show me what's due today/this week/this month: list incomplete tasks due in that window.
 - what homework/assignments do I have on named days (Monday, Tuesday, Wednesday): list incomplete tasks due on those days.
@@ -317,7 +327,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
     if (!task) {
       return { kind: "clarify", reply: `I couldn't find a task matching "${query}". What's the homework called?` };
     }
-    return { kind: "answer", reply: `${task.title} is due ${speakDue(task.dueAt, now)}.` };
+    return { kind: "answer", reply: friendlyTaskDue(task, state, now) };
   }
 
   if (/\b(due|deadline)\b/.test(text)) {
@@ -326,7 +336,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
       .replace(/\s+(due|deadline).*$/, "")
       .trim();
     const task = matchTask(state, query) ?? matchTask(state, text);
-    if (task) return { kind: "answer", reply: `${task.title} is due ${speakDue(task.dueAt, now)}.` };
+    if (task) return { kind: "answer", reply: friendlyTaskDue(task, state, now) };
   }
 
   if (/\bconflict/.test(text)) {
@@ -360,7 +370,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
   }
 
   const task = matchTask(state, text.replace(/^(when is|what's|whats|tell me about)\s+/, ""));
-  if (task) return { kind: "answer", reply: `${task.title} is due ${speakDue(task.dueAt, now)}.` };
+  if (task) return { kind: "answer", reply: friendlyTaskDue(task, state, now) };
 
   const event = matchEvent(state, text);
   if (event) {
@@ -421,7 +431,42 @@ function listTaskDue(tasks: Task[], now: Date): string {
   return tasks.map((task) => `${task.title}, due ${speakDue(task.dueAt, now)}`).join("; ");
 }
 
-const PAST_DUE_OFFER = "Want to hear your past due items?";
+function friendlyTaskName(title: string): string {
+  const trimmed = title.trim();
+  if (!trimmed) return "that";
+  if (/^(my|your)\b/i.test(trimmed)) return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+  return `your ${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
+}
+
+function speakDueFriendly(iso: string, now: Date): string {
+  const date = new Date(iso);
+  const diff = Math.round((startOfDay(date).getTime() - startOfDay(now).getTime()) / 86_400_000);
+  if (diff <= 0) return date.getHours() >= 17 ? "tonight" : "today";
+  if (diff === 1) return "tomorrow";
+  return formatWeekdayLong(weekday(date));
+}
+
+function startOffer(state: AppState, now: Date): string {
+  const startMin = suggestedStudyStartMin(state, now);
+  if (startMin == null) return "";
+  return ` Want to start it at ${speakCasualClock(startMin)}?`;
+}
+
+function friendlyTaskDue(task: Task, state: AppState, now: Date): string {
+  return `You've got ${friendlyTaskName(task.title)} due ${speakDueFriendly(task.dueAt, now)}.${startOffer(state, now)}`;
+}
+
+function friendlyUpcomingLine(tasks: Task[], now: Date, state: AppState): string {
+  const first = tasks[0];
+  const offer = startOffer(state, now);
+  if (tasks.length === 1) return friendlyTaskDue(first, state, now);
+  const second = tasks[1];
+  const head = `You've got ${friendlyTaskName(first.title)} due ${speakDueFriendly(first.dueAt, now)}, and ${friendlyTaskName(second.title)} ${speakDueFriendly(second.dueAt, now)}.`;
+  if (tasks.length === 2) return `${head}${offer}`;
+  return `${head.replace(/\.$/, "")}, plus ${tasks.length - 2} more.${offer}`;
+}
+
+const PAST_DUE_OFFER = "Want to hear what's past due?";
 
 function withPastDueOffer(upcomingLine: string, pastDue: Task[]): VoiceIntent {
   if (pastDue.length === 0) return { kind: "answer", reply: upcomingLine };
@@ -443,7 +488,7 @@ function isNegative(text: string): boolean {
 function answerPastDueItems(state: AppState, now: Date): VoiceIntent {
   const pastDue = allPastDueTasks(state, now);
   if (pastDue.length === 0) {
-    return { kind: "answer", reply: "You have no past due items." };
+    return { kind: "answer", reply: "You're all caught up — nothing's past due." };
   }
   return { kind: "answer", reply: `Past due: ${listTaskDue(pastDue, now)}.` };
 }
@@ -452,11 +497,9 @@ function answerWhatsNext(state: AppState, now: Date): VoiceIntent {
   const next = soonestTask(state, now);
   const pastDue = allPastDueTasks(state, now);
   if (!next && pastDue.length === 0) {
-    return { kind: "answer", reply: "Nothing is due next." };
+    return { kind: "answer", reply: "You're all caught up." };
   }
-  const upcomingLine = next
-    ? `Next up is ${next.title}, due ${speakDue(next.dueAt, now)}.`
-    : "Nothing upcoming.";
+  const upcomingLine = next ? friendlyTaskDue(next, state, now) : "Nothing's up next.";
   return withPastDueOffer(upcomingLine, pastDue);
 }
 
@@ -472,11 +515,11 @@ function answerDueList(text: string, state: AppState, now: Date): VoiceIntent {
   const { upcoming } = splitUpcomingAndPastDue(tasks, now);
   const pastDue = allPastDueTasks(state, now);
   if (upcoming.length === 0 && pastDue.length === 0) {
-    return { kind: "answer", reply: `Nothing is due${window || " right now"}.` };
+    return { kind: "answer", reply: `Nothing's due${window || " right now"}.` };
   }
   const upcomingLine = upcoming.length
-    ? `Due${window}: ${listTaskDue(upcoming, now)}.`
-    : `Nothing upcoming${window}.`;
+    ? friendlyUpcomingLine(upcoming, now, state)
+    : `Nothing's due${window}.`;
   return withPastDueOffer(upcomingLine, pastDue);
 }
 
@@ -549,7 +592,7 @@ function parseAddTask(text: string, now: Date): VoiceIntent | null {
   const dueAt = combineDateAndTime(due.day, due.time).toISOString();
   return {
     kind: "add_task",
-    reply: `Added ${title}, due ${speakDue(dueAt, now)}.`,
+    reply: `Got it — ${title}, due ${speakDueFriendly(dueAt, now)}.`,
     task: {
       title,
       className: "",
@@ -603,7 +646,7 @@ function parseAddEvent(text: string, now: Date): VoiceIntent | null {
     : days.daysOfWeek.map((day) => formatWeekdayLong(day)).join(" and ");
   return {
     kind: "add_event",
-    reply: `Added ${title} ${when} from ${times.start} to ${times.end}.`,
+    reply: `Got it — ${title} ${when} from ${times.start} to ${times.end}.`,
     event: {
       title,
       category,
@@ -852,9 +895,9 @@ function answerAssignmentCount(text: string, state: AppState, now: Date): VoiceI
   if (upcoming.length === 0 && pastDue.length === 0) {
     return { kind: "answer", reply: `You have no ${noun} left${window}.` };
   }
-  const names = upcoming.map((task) => `${task.title} ${speakDue(task.dueAt, now)}`);
+  const names = upcoming.map((task) => `${task.title} ${speakDueFriendly(task.dueAt, now)}`);
   const upcomingLine = upcoming.length
-    ? `You have ${upcoming.length} ${noun} left${window}: ${names.join("; ")}.`
+    ? `You've got ${upcoming.length} ${noun} left${window}: ${names.join("; ")}.`
     : `You have no ${noun} left${window}.`;
   return withPastDueOffer(upcomingLine, pastDue);
 }

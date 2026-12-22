@@ -1,4 +1,4 @@
-import { formatClockRange, formatHoursMinutes, formatHoursShort, FREE_TODAY_HEADING } from "./format";
+import { formatClock, formatClockRange, formatHoursMinutes, formatHoursShort, FREE_TODAY_HEADING, toTimeInput } from "./format";
 import {
   calculateFreeTime,
   createTaskPlan,
@@ -81,6 +81,41 @@ function firstEveningSlot(state: AppState, day: Date) {
     .filter((slot) => slot.minutes >= 20)
     .sort((a, b) => b.minutes - a.minutes);
   return slots[0] ?? null;
+}
+
+/** Next workable start tonight (evening first), as minutes from midnight. */
+export function suggestedStudyStartMin(state: AppState, now = new Date()): number | null {
+  const day = startOfDay(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const free = dayFreeSpans(state, day, now);
+  const evening = free
+    .map((slot) => ({
+      startMin: Math.max(slot.startMin, EVENING_START, nowMin),
+      endMin: Math.min(slot.endMin, EVENING_END),
+    }))
+    .map((slot) => ({ ...slot, minutes: slot.endMin - slot.startMin }))
+    .filter((slot) => slot.minutes >= 20)
+    .sort((a, b) => a.startMin - b.startMin);
+  if (evening[0]) return evening[0].startMin;
+  const next = free
+    .map((slot) => ({
+      startMin: Math.max(slot.startMin, nowMin),
+      endMin: slot.endMin,
+    }))
+    .map((slot) => ({ ...slot, minutes: slot.endMin - slot.startMin }))
+    .filter((slot) => slot.minutes >= 20)
+    .sort((a, b) => a.startMin - b.startMin);
+  return next[0]?.startMin ?? null;
+}
+
+/** "6" or "6:30" for spoken suggestions. */
+export function speakCasualClock(startMin: number): string {
+  const rounded = Math.round(startMin / 30) * 30;
+  const hours = Math.floor(rounded / 60) % 24;
+  const minutes = rounded % 60;
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  if (minutes === 0) return String(hour12);
+  return formatClock(toTimeInput(rounded)).replace(/\s*(AM|PM)/i, "").trim();
 }
 
 /** Same free slots as Today's schedule: after school/activities, including travel, no extra pad. */
