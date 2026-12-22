@@ -2,15 +2,14 @@ import { formatClockRange, formatHoursShort } from "./format";
 import {
   calculateFreeTime,
   createTaskPlan,
-  occupanciesForEventsOnDay,
   scheduleRank,
 } from "./planning";
-import { isExamTask, nightBeforeKey, STUDY_EVENING } from "./freeWindows";
-import { weekLoad, afterSchoolStart } from "./plan";
+import { isExamTask, nightBeforeKey } from "./freeWindows";
+import { weekLoad } from "./plan";
 import { getDayDotStatus } from "./schedule";
 import { isPastDue } from "./due";
 import { remainingMinutes } from "./studySessions";
-import { addDays, formatWeekdayLong, isWeekend, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
+import { addDays, formatWeekdayLong, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
 
 export type CompactTone = "school" | "sport" | "club" | "free" | "risk" | "travel" | "homework";
@@ -42,28 +41,6 @@ export type HomeworkBadge = "Urgent" | "Soon" | "OK";
 
 const EVENING_START = 18 * 60;
 const EVENING_END = 22 * 60;
-const MORNING_END = 12 * 60;
-const PREP_BEFORE_ACTIVITY = 30;
-const CLOCK_STEP = 30;
-
-function snapFreeStart(minutes: number): number {
-  return Math.ceil(minutes / CLOCK_STEP) * CLOCK_STEP;
-}
-
-function snapFreeEnd(minutes: number): number {
-  return Math.round(minutes / CLOCK_STEP) * CLOCK_STEP;
-}
-
-function snapFreeSpan(span: { startMin: number; endMin: number; minutes: number }) {
-  const startMin = snapFreeStart(span.startMin);
-  const endMin = Math.max(startMin, snapFreeEnd(span.endMin));
-  return { startMin, endMin, minutes: endMin - startMin };
-}
-
-function minOf(time: string): number {
-  const [hours, minutes] = time.split(":").map(Number);
-  return (hours || 0) * 60 + (minutes || 0);
-}
 
 export function hoursNice(minutes: number): string {
   const rounded = Math.round(Math.max(0, minutes) / 30) / 2;
@@ -93,152 +70,29 @@ export function dayFreeMinutes(state: AppState, day: Date): number {
   return dayFreeSpans(state, day).reduce((sum, span) => sum + span.minutes, 0);
 }
 
-function studySpanFromFree(span: { startMin: number; endMin: number }) {
-  const startMin =
-    span.endMin - STUDY_EVENING >= 20 && span.startMin < STUDY_EVENING
-      ? STUDY_EVENING
-      : span.startMin;
-  return { startMin, endMin: span.endMin, minutes: span.endMin - startMin };
-}
-
 function firstEveningSlot(state: AppState, day: Date) {
-  const slots = calculateFreeTime(state, day, {
-    now: startOfDay(day),
-    includeWorkBlocks: false,
-  })
+  const slots = dayFreeSpans(state, day)
     .map((slot) => ({
-      startMin: slot.startMin,
-      endMin: Math.min(slot.endMin, 22 * 60),
+      startMin: Math.max(slot.startMin, EVENING_START),
+      endMin: Math.min(slot.endMin, EVENING_END),
     }))
-    .filter((slot) => slot.endMin - slot.startMin >= 20)
-    .map(studySpanFromFree)
-    .filter((slot) => slot.endMin - slot.startMin >= 20)
-    .sort((a, b) => {
-      const aEve = a.startMin >= STUDY_EVENING ? 1 : 0;
-      const bEve = b.startMin >= STUDY_EVENING ? 1 : 0;
-      if (aEve !== bEve) return bEve - aEve;
-      return b.endMin - b.startMin - (a.endMin - a.startMin);
-    });
+    .map((slot) => ({ ...slot, minutes: slot.endMin - slot.startMin }))
+    .filter((slot) => slot.minutes >= 20)
+    .sort((a, b) => b.minutes - a.minutes);
   return slots[0] ?? null;
 }
 
-function longestEveningSlot(state: AppState, day: Date) {
-  const slots = calculateFreeTime(state, day, {
-    now: startOfDay(day),
+/** Same free slots as Today's schedule: after school/activities, including travel, no extra pad. */
+function dayFreeSpans(state: AppState, day: Date, clock?: Date) {
+  const now = clock ?? startOfDay(day);
+  return calculateFreeTime(state, day, {
+    now,
     includeWorkBlocks: false,
-  });
-  return (
-    slots
-      .map((slot) => ({
-        startMin: Math.max(slot.startMin, 17 * 60),
-        endMin: Math.min(slot.endMin, 22 * 60),
-      }))
-      .filter((slot) => slot.endMin - slot.startMin >= 20)
-      .sort((a, b) => b.endMin - b.startMin - (a.endMin - a.startMin))[0] ?? null
-  );
-}
-
-function mergeBusy(spans: { startMin: number; endMin: number }[]) {
-  const sorted = [...spans].sort((a, b) => a.startMin - b.startMin);
-  const out: { startMin: number; endMin: number }[] = [];
-  for (const span of sorted) {
-    const last = out[out.length - 1];
-    if (last && span.startMin <= last.endMin) {
-      last.endMin = Math.max(last.endMin, span.endMin);
-    } else {
-      out.push({ ...span });
-    }
-  }
-  return out;
-}
-
-function freeSpans(
-  busy: { startMin: number; endMin: number }[],
-  windowStart: number,
-  windowEnd: number,
-) {
-  const clipped = mergeBusy(
-    busy
-      .map((span) => ({
-        startMin: Math.max(span.startMin, windowStart),
-        endMin: Math.min(span.endMin, windowEnd),
-      }))
-      .filter((span) => span.endMin > span.startMin),
-  );
-  const open: { startMin: number; endMin: number; minutes: number }[] = [];
-  let cursor = windowStart;
-  for (const span of clipped) {
-    if (span.startMin > cursor) {
-      open.push({
-        startMin: cursor,
-        endMin: span.startMin,
-        minutes: span.startMin - cursor,
-      });
-    }
-    cursor = Math.max(cursor, span.endMin);
-  }
-  if (windowEnd > cursor) {
-    open.push({ startMin: cursor, endMin: windowEnd, minutes: windowEnd - cursor });
-  }
-  return open;
-}
-
-function openStudyBusy(state: AppState, day: Date) {
-  const key = toISODate(day);
-  return (state.studySessions ?? [])
-    .filter(
-      (session) =>
-        session.dateKey === key &&
-        !session.completed &&
-        !session.skipped &&
-        session.endMin > session.startMin,
-    )
-    .map((session) => ({ startMin: session.startMin, endMin: session.endMin }));
-}
-
-/** Busy blocks that start 30 minutes before an activity so free time stops then. */
-function paddedBusy(state: AppState, day: Date) {
-  const events = occupanciesForEventsOnDay(state.events, day).map((span) => {
-    const event = state.events.find((item) => item.id === span.id);
-    const eventStart = event ? minOf(event.startTime) : span.startMin;
-    return {
-      startMin: Math.min(span.startMin, eventStart - PREP_BEFORE_ACTIVITY),
-      endMin: span.endMin,
-    };
-  });
-  const study = openStudyBusy(state, day).map((span) => ({
-    startMin: span.startMin - PREP_BEFORE_ACTIVITY,
-    endMin: span.endMin,
+  }).map((slot) => ({
+    startMin: slot.startMin,
+    endMin: slot.endMin,
+    minutes: slot.minutes,
   }));
-  return [...events, ...study];
-}
-
-function wakeMin(state: AppState) {
-  return minOf(state.preferences.wakeTime || "07:00");
-}
-
-function freeFrom(state: AppState, day: Date) {
-  if (isWeekend(day)) return wakeMin(state);
-  return afterSchoolStart(day, state.events);
-}
-
-function freeUntil(state: AppState, day: Date) {
-  if (!isWeekend(day)) return EVENING_END;
-  const first = mergeBusy(paddedBusy(state, day))
-    .filter((span) => span.endMin > wakeMin(state))
-    .sort((a, b) => a.startMin - b.startMin)[0];
-  if (!first) return MORNING_END;
-  return Math.max(wakeMin(state), Math.min(first.startMin, EVENING_END));
-}
-
-/** Weekdays: after school through 10pm. Weekends: wake until 30 min before the first activity. */
-function dayFreeSpans(state: AppState, day: Date) {
-  const from = freeFrom(state, day);
-  const until = freeUntil(state, day);
-  if (until - from <= 15) return [];
-  return freeSpans(paddedBusy(state, day), from, until)
-    .map(snapFreeSpan)
-    .filter((span) => span.minutes > 15);
 }
 
 export function dueDayWord(iso: string, now = new Date()): string {
@@ -295,16 +149,16 @@ export function studyStreak(state: AppState, now = new Date()): number {
 
 export function tonightWindow(state: AppState, now = new Date()) {
   const day = startOfDay(now);
-  const free = dayFreeSpans(state, day);
+  const free = dayFreeSpans(state, day, now);
   const total = free.reduce((sum, span) => sum + span.minutes, 0);
-  const longest = [...free].sort((a, b) => b.minutes - a.minutes)[0] ?? snapFreeSpan({
-    startMin: freeFrom(state, day),
-    endMin: freeUntil(state, day),
+  const longest = [...free].sort((a, b) => b.minutes - a.minutes)[0] ?? {
+    startMin: EVENING_START,
+    endMin: EVENING_END,
     minutes: 0,
-  });
+  };
   const rangeLabel = free.length
     ? free.map((span) => formatClockRange(span.startMin, span.endMin)).join(" or ")
-    : formatClockRange(snapFreeStart(freeFrom(state, day)), snapFreeEnd(freeUntil(state, day)));
+    : formatClockRange(EVENING_START, EVENING_END);
   const scheduledIds = new Set(
     (state.studySessions ?? [])
       .filter((session) => !session.skipped)
