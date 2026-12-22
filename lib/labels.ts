@@ -1,6 +1,7 @@
 import type { EventCategory, TaskType } from "./types";
 import type { FixedEvent } from "./types";
 import { minutesFromMidnight } from "./time";
+import { commuteToEvent, eventsOnDaySorted, mapsRouteUrl } from "./travel";
 
 export const TASK_TYPES: { value: TaskType; label: string }[] = [
   { value: "homework", label: "Homework" },
@@ -42,33 +43,26 @@ export function eventIntervalsForDay(
   dayIndex: number,
   dateKey: string,
 ) {
-  return events.flatMap((event) => {
-    const matches = event.specificDate
-      ? event.specificDate === dateKey
-      : event.daysOfWeek.includes(dayIndex);
-    if (!matches) return [];
+  const day = new Date(`${dateKey}T12:00:00`);
+  const matching = Number.isNaN(day.getTime())
+    ? events.filter((event) =>
+        event.specificDate ? event.specificDate === dateKey : event.daysOfWeek.includes(dayIndex),
+      )
+    : eventsOnDaySorted(events, day);
+  return matching.flatMap((event, index) => {
     const start = minutesFromMidnight(event.startTime);
     const end = minutesFromMidnight(event.endTime);
-    const travelBefore = event.travelMinutesBefore
+    const previous = matching[index - 1];
+    const commute = commuteToEvent(event, previous);
+    const mapsUrl = commute.show ? mapsRouteUrl(previous?.location, event.location) : null;
+    const travelBefore = mapsUrl
       ? [
           {
-            id: `${event.id}-travel-before`,
-            title: `Travel to ${event.title}`,
+            id: `${event.id}-travel`,
+            title: "check travel time",
             kind: "travel" as const,
-            start: start - event.travelMinutesBefore,
+            start: start - commute.minutes,
             end: start,
-            color: "var(--travel)",
-          },
-        ]
-      : [];
-    const travelAfter = event.travelMinutesAfter
-      ? [
-          {
-            id: `${event.id}-travel-after`,
-            title: `Travel from ${event.title}`,
-            kind: "travel" as const,
-            start: end,
-            end: end + event.travelMinutesAfter,
             color: "var(--travel)",
           },
         ]
@@ -83,7 +77,6 @@ export function eventIntervalsForDay(
         end,
         color: eventColor(event.category),
       },
-      ...travelAfter,
     ];
   });
 }

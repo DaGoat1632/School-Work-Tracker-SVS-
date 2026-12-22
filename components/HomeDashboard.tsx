@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { formatClockRange } from "@/lib/format";
+import { IconClock, IconFlame, IconGauge, IconListCheck } from "@tabler/icons-react";
+import { ScheduleEventCard } from "@/components/DayColumn";
+import { TypeIcon } from "@/components/TypeIcon";
 import {
-  compactTodaySchedule,
   homeConflicts,
   homeLoad,
   studyStreak,
@@ -11,7 +12,10 @@ import {
   upcomingDeadlineRows,
   weekTaskStats,
 } from "@/lib/overview";
+import { listDayOverlaps, scheduleForHome } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
+import { toISODate } from "@/lib/time";
+import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 export function HomeDashboard() {
   const { state } = useStore();
@@ -21,7 +25,10 @@ export function HomeDashboard() {
   const load = homeLoad(state);
   const streak = studyStreak(state, now);
   const deadlines = upcomingDeadlineRows(state, now, 6);
-  const today = compactTodaySchedule(state, now);
+  const today = scheduleForHome(state, now);
+  const conflictIds = new Set(
+    listDayOverlaps(toISODate(now), state).flatMap((hit) => [hit.leftId, hit.rightId]),
+  );
   const conflicts = homeConflicts(state, now);
   const urgentCount = deadlines.filter((row) => row.badge === "Urgent").length;
 
@@ -29,21 +36,33 @@ export function HomeDashboard() {
     <div className="space-y-4">
       <section className="stat-grid">
         <article className="card stat-card p-4">
-          <p className="label">Free tonight</p>
+          <p className="label icon-row">
+            <TypeIcon kind="free" icon={IconClock} />
+            Free tonight
+          </p>
           <p className="value">{tonight.hoursLabel}</p>
           <p className="range">{tonight.rangeLabel}</p>
         </article>
         <article className="card stat-card p-4">
-          <p className="label">Tasks this week</p>
+          <p className="label icon-row">
+            <TypeIcon kind="homework" icon={IconListCheck} />
+            Tasks this week
+          </p>
           <p className="value">{tasks.count}</p>
           <p className="hint">{tasks.urgent} urgent</p>
         </article>
         <article className="card stat-card p-4">
-          <p className="label">Week load</p>
+          <p className="label icon-row">
+            <TypeIcon kind="study" icon={IconGauge} />
+            Week load
+          </p>
           <p className="value">{load.label}</p>
         </article>
         <article className="card stat-card p-4">
-          <p className="label">Streak</p>
+          <p className="label icon-row">
+            <TypeIcon kind="sport" icon={IconFlame} />
+            Streak
+          </p>
           <p className="value">
             {streak} {streak === 1 ? "day" : "days"}
           </p>
@@ -84,8 +103,14 @@ export function HomeDashboard() {
             <ul className="space-y-3">
               {deadlines.map((row) => (
                 <li key={row.task.id} className="flex items-start gap-3">
+                  <TypeIcon
+                    kind={homeworkTypeGlyph(row.task).kind}
+                    icon={glyphIcon(homeworkTypeGlyph(row.task).glyph)}
+                  />
                   <span
-                    className={`dot mt-1.5 ${row.badge === "Urgent" ? "urgent" : row.badge === "Soon" ? "soon" : "ok"}`}
+                    className={`dot mt-1.5 ${
+                      row.pastDue ? "soon" : row.badge === "Urgent" ? "urgent" : row.badge === "Soon" ? "soon" : "ok"
+                    }`}
                   />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm">{row.task.title}</p>
@@ -97,7 +122,12 @@ export function HomeDashboard() {
                       <p className="text-xs text-[var(--ink-soft)]">{row.neededLabel}</p>
                     )}
                   </div>
-                  <span className="text-sm text-[var(--ink-soft)]">{row.daysLabel}</span>
+                  <span
+                    className="text-sm"
+                    style={row.pastDue ? { color: "var(--warn)" } : { color: "var(--ink-soft)" }}
+                  >
+                    {row.daysLabel}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -105,28 +135,26 @@ export function HomeDashboard() {
         </article>
 
         <article className="card p-5">
-          <h2 className="mb-3 text-lg">Today&apos;s schedule</h2>
-          {today.length === 0 ? (
-            <div className="text-sm text-[var(--ink-soft)]">
-              <p>Add your activities to see today&apos;s schedule</p>
-              <Link href="/activities" className="mt-2 inline-block text-sm" style={{ color: "var(--orange)" }}>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-lg">Today&apos;s schedule</h2>
+            {today.rows.length === 0 && (
+              <Link href="/activities" className="text-sm" style={{ color: "var(--orange)" }}>
                 + Add activity
               </Link>
-            </div>
+            )}
+          </div>
+          {today.rows.length === 0 ? (
+            <p className="text-sm text-[var(--ink-soft)]">Add your activities to see today&apos;s schedule</p>
           ) : (
-            <ul>
-              {today.map((item) => (
-                <li key={item.id} className="schedule-row">
-                  <span className={`bar ${item.tone}`} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm">{item.title}</p>
-                    <p className="text-xs text-[var(--ink-soft)]">
-                      {formatClockRange(item.startMin, item.endMin)}
-                    </p>
-                  </div>
-                </li>
+            <div className="today-stack">
+              {today.rows.map((row) => (
+                <ScheduleEventCard
+                  key={row.id}
+                  row={row}
+                  conflict={conflictIds.has(row.sessionId ?? row.activityId ?? row.id)}
+                />
               ))}
-            </ul>
+            </div>
           )}
         </article>
       </section>

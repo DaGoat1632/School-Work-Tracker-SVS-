@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { useState } from "react";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
-import { formatHoursShort } from "@/lib/format";
-import { hoursForTask } from "@/lib/placeStudyPlan";
+import { TypeIcon } from "@/components/TypeIcon";
+import { hoursNeededLabel, isPastDue, pastDueDateLabel } from "@/lib/due";
+import { isPlanStale } from "@/lib/planVersion";
+import { completedMinutes, remainingMinutes } from "@/lib/studySessions";
 import { homeworkBadge } from "@/lib/overview";
 import { createTaskPlan } from "@/lib/planning";
+import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
-import { formatDue } from "@/lib/time";
-import type { Difficulty, Task, TaskPriority } from "@/lib/types";
+import { addDays, combineDateAndTime, formatDue, startOfDay } from "@/lib/time";
+import type { Difficulty, StudySession, Task, TaskPriority } from "@/lib/types";
+import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 const HOUR_OPTIONS = [
   { label: "0.5h", minutes: 30 },
@@ -22,8 +26,12 @@ const HOUR_OPTIONS = [
   { label: "6h+", minutes: 360 },
 ];
 
-function hoursNeeded(task: Task): string {
-  return formatHoursShort(Math.round(hoursForTask(task) * 60));
+function hoursNeeded(task: Task, sessions: StudySession[]): string {
+  return hoursNeededLabel(
+    remainingMinutes(task, sessions),
+    task.estimatedMinutes,
+    completedMinutes(task.id, sessions),
+  );
 }
 
 function selectedHourMinutes(minutes: number): number {
@@ -196,6 +204,8 @@ function TaskCard({
   busy,
   editing,
   leaving,
+  movingDue,
+  pickingDate,
   onToggle,
   onPlan,
   onViewPlan,
@@ -203,12 +213,18 @@ function TaskCard({
   onCancelEdit,
   onSave,
   onAskRemove,
+  onMoveDue,
+  onTogglePickDate,
+  onPickDue,
+  onTurnedIn,
 }: {
   task: Task;
   now: Date;
   busy: boolean;
   editing: boolean;
   leaving: boolean;
+  movingDue: boolean;
+  pickingDate: boolean;
   onToggle: () => void;
   onPlan: () => void;
   onViewPlan: () => void;
@@ -216,18 +232,25 @@ function TaskCard({
   onCancelEdit: () => void;
   onSave: (patch: Partial<Task>) => void;
   onAskRemove: () => void;
+  onMoveDue: () => void;
+  onTogglePickDate: () => void;
+  onPickDue: (iso: string) => void;
+  onTurnedIn: () => void;
 }) {
   const { state } = useStore();
   const badge = task.completed ? "OK" : homeworkBadge(task, state, now);
   const plan = createTaskPlan(task, state, now);
+  const pastDue = !task.completed && isPastDue(task.dueAt, now);
   const warn =
-    !task.completed && (plan.track === "at_risk" || plan.track === "overdue")
-      ? plan.track === "overdue"
-        ? "Past due — finish before anything else."
-        : "Not enough open time before this is due."
+    !task.completed && !pastDue && (plan.track === "at_risk" || plan.track === "overdue")
+      ? "Not enough open time before this is due."
       : null;
   const hasPlan = Boolean(task.aiPlan?.plan?.length);
-  const urgent = badge === "Urgent" && !task.completed;
+  const stale = isPlanStale(task.aiPlan);
+  const urgent = badge === "Urgent" && !task.completed && !pastDue;
+  const todayDue = combineDateAndTime(startOfDay(now), "23:59");
+  const tomorrowDue = combineDateAndTime(addDays(startOfDay(now), 1), "08:00");
+  const todayDueOk = todayDue.getTime() > now.getTime();
 
   return (
     <article
@@ -241,18 +264,48 @@ function TaskCard({
           onChange={onToggle}
           aria-label={`Mark ${task.title} done`}
         />
+        <TypeIcon
+          kind={homeworkTypeGlyph(task).kind}
+          icon={glyphIcon(homeworkTypeGlyph(task).glyph)}
+        />
         <div className="min-w-0 flex-1">
           <p className="task-name">
             <Link href={`/homework/${task.id}`}>{task.title}</Link>
           </p>
           <p className="task-meta">
-            {task.className || "General"} · Due {formatDue(task.dueAt)} · {hoursNeeded(task)} needed
+            {task.className || "General"} · Due {formatDue(task.dueAt)} · {hoursNeeded(task, state.studySessions)}
           </p>
           {warn && <p className="task-warn">{warn}</p>}
+          {pastDue && <p className="past-due-tag">Past due since {pastDueDateLabel(task.dueAt)}</p>}
+          {stale && !pastDue && <p className="task-warn">This plan is out of date</p>}
         </div>
         <div className="hw-actions">
-          {!task.completed && (
+          {!task.completed && pastDue && (
             <>
+              <button type="button" className="hw-plan-btn view" onClick={onMoveDue}>
+                Move due date
+              </button>
+              <button type="button" className="hw-plan-btn" onClick={onTurnedIn}>
+                I turned it in
+              </button>
+              <button type="button" className="hw-remove-btn" onClick={onAskRemove}>
+                <IconTrash />
+                Remove
+              </button>
+            </>
+          )}
+          {!task.completed && !pastDue && (
+            <>
+              {stale && (
+                <button
+                  type="button"
+                  className={`hw-plan-btn ${busy ? "planning" : ""}`}
+                  disabled={busy}
+                  onClick={onPlan}
+                >
+                  {busy ? "Planning..." : "Regenerate"}
+                </button>
+              )}
               {hasPlan ? (
                 <button type="button" className="hw-plan-btn view" onClick={onViewPlan}>
                   View plan
@@ -281,31 +334,83 @@ function TaskCard({
           )}
         </div>
       </div>
-      {editing && !task.completed && (
+      {editing && !task.completed && !pastDue && (
         <TaskEditForm task={task} onCancel={onCancelEdit} onSave={onSave} />
+      )}
+      {movingDue && pastDue && (
+        <div className="hw-edit-form">
+          <p className="hw-field">
+            <span>New due date</span>
+          </p>
+          <div className="hw-hours">
+            {todayDueOk && (
+              <button type="button" className="hw-hour" onClick={() => onPickDue(todayDue.toISOString())}>
+                Today 11:59 PM
+              </button>
+            )}
+            <button type="button" className="hw-hour" onClick={() => onPickDue(tomorrowDue.toISOString())}>
+              Tomorrow 8:00 AM
+            </button>
+            <button type="button" className={`hw-hour ${pickingDate ? "on" : ""}`} onClick={onTogglePickDate}>
+              Pick a date
+            </button>
+          </div>
+          {pickingDate && (
+            <label className="hw-field">
+              <span>Pick a date</span>
+              <input
+                type="datetime-local"
+                min={toDateTimeLocal(now.toISOString())}
+                onChange={(event) => {
+                  if (!event.target.value) return;
+                  const next = new Date(event.target.value);
+                  if (next.getTime() <= now.getTime()) return;
+                  onPickDue(next.toISOString());
+                }}
+              />
+            </label>
+          )}
+        </div>
       )}
     </article>
   );
 }
 
 export default function HomeworkPage() {
-  const { state, updateTask, removeTask, saveAiPlan, addPlanToSchedule } = useStore();
+  const {
+    state,
+    updateTask,
+    removeTask,
+    saveAiPlan,
+    addPlanToSchedule,
+    requestCompleteConfirm,
+    confirmTaskComplete,
+  } = useStore();
   const now = new Date();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [openTask, setOpenTask] = useState<Task | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [removeTaskItem, setRemoveTaskItem] = useState<Task | null>(null);
+  const [turnedInItem, setTurnedInItem] = useState<Task | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
+  const [movingDueId, setMovingDueId] = useState<string | null>(null);
+  const [pickingDate, setPickingDate] = useState(false);
 
-  const open = [...state.tasks]
-    .filter((task) => !task.completed)
+  const openTasks = [...state.tasks].filter((task) => !task.completed);
+  const pastDue = openTasks.filter((task) => isPastDue(task.dueAt, now));
+  const open = openTasks
+    .filter((task) => !isPastDue(task.dueAt, now))
     .sort((a, b) => {
       const order = { Urgent: 0, Soon: 1, OK: 2 };
       return order[homeworkBadge(a, state, now)] - order[homeworkBadge(b, state, now)];
     });
   const done = state.tasks.filter((task) => task.completed);
   const atRisk = open.filter((task) => homeworkBadge(task, state, now) === "Urgent").length;
+  const liveOpen = openTask
+    ? (state.tasks.find((item) => item.id === openTask.id) ?? openTask)
+    : null;
+  const openPlan = liveOpen ? planFromStudySessions(liveOpen, state.studySessions) : null;
 
   async function planIt(task: Task) {
     setBusyId(task.id);
@@ -316,11 +421,11 @@ export default function HomeworkPage() {
         events: state.events,
         studySessions: state.studySessions,
       });
-      if (result.noWindows || !result.plan) {
+      if (result.blocked === "pastDue" || result.noWindows || !result.plan) {
         return;
       }
       saveAiPlan(task.id, result.plan);
-      setOpenTask({ ...task, aiPlan: result.plan, planAddedToSchedule: true });
+      setOpenTask({ ...task, aiPlan: result.plan, planAddedToSchedule: true, id: task.id });
     } catch {
       return;
     } finally {
@@ -348,21 +453,45 @@ export default function HomeworkPage() {
         busy={busyId === task.id}
         editing={editingId === task.id}
         leaving={leavingId === task.id}
-        onToggle={() =>
-          updateTask(task.id, {
-            completed: !task.completed,
-            remainingMinutes: task.completed ? task.estimatedMinutes : 0,
-          })
-        }
+        movingDue={movingDueId === task.id}
+        pickingDate={movingDueId === task.id && pickingDate}
+        onToggle={() => {
+          if (task.completed) {
+            updateTask(task.id, {
+              completed: false,
+              remainingMinutes: remainingMinutes(task, state.studySessions),
+            });
+            return;
+          }
+          requestCompleteConfirm(task.id);
+        }}
         onPlan={() => planIt(task)}
         onViewPlan={() => setOpenTask(task)}
         onEdit={() => setEditingId(task.id)}
         onCancelEdit={() => setEditingId(null)}
         onSave={(patch) => {
+          const needsPlan =
+            Boolean(patch.dueAt && patch.dueAt !== task.dueAt) ||
+            Boolean(
+              patch.estimatedMinutes != null && patch.estimatedMinutes !== task.estimatedMinutes,
+            );
           updateTask(task.id, patch);
           setEditingId(null);
+          if (needsPlan) void planIt({ ...task, ...patch });
         }}
         onAskRemove={() => setRemoveTaskItem(task)}
+        onMoveDue={() => {
+          setMovingDueId((current) => (current === task.id ? null : task.id));
+          setPickingDate(false);
+        }}
+        onTogglePickDate={() => setPickingDate((current) => !current)}
+        onPickDue={(iso) => {
+          updateTask(task.id, { dueAt: iso });
+          setMovingDueId(null);
+          setPickingDate(false);
+          void planIt({ ...task, dueAt: iso });
+        }}
+        onTurnedIn={() => setTurnedInItem(task)}
       />
     );
   }
@@ -371,12 +500,24 @@ export default function HomeworkPage() {
     <div className="space-y-3">
       <p className="text-sm text-[var(--ink-soft)]">
         {state.tasks.length} {state.tasks.length === 1 ? "task" : "tasks"}
+        {pastDue.length > 0 && (
+          <span className="badge-count past-due ml-2">
+            {pastDue.length} past due
+          </span>
+        )}
         {atRisk > 0 && <span className="badge-count ml-2">{atRisk} at risk</span>}
       </p>
       {message && <div className="home-warn">{message}</div>}
 
       {state.tasks.length === 0 && (
         <div className="card p-5 text-sm text-[var(--ink-soft)]">No work yet.</div>
+      )}
+
+      {pastDue.length > 0 && (
+        <section className="hw-done-section">
+          <p className="hw-done-label">Past due</p>
+          {pastDue.map(renderCard)}
+        </section>
       )}
 
       {open.map(renderCard)}
@@ -388,20 +529,54 @@ export default function HomeworkPage() {
         </section>
       )}
 
-      {openTask?.aiPlan && (
+      {liveOpen && openPlan?.plan.length ? (
         <StudyPlanModal
-          task={openTask}
-          plan={openTask.aiPlan}
+          task={liveOpen}
+          plan={openPlan}
+          stale={isPlanStale(liveOpen.aiPlan)}
+          regenerating={busyId === liveOpen.id}
+          onRegenerate={() => void planIt(liveOpen)}
           onAdd={
-            openTask.planAddedToSchedule
+            liveOpen.planAddedToSchedule
               ? undefined
               : () => {
-                  addPlanToSchedule(openTask.id);
+                  addPlanToSchedule(liveOpen.id);
                   setOpenTask(null);
                 }
           }
           onClose={() => setOpenTask(null)}
         />
+      ) : null}
+
+      {turnedInItem && (
+        <div className="hw-remove-overlay">
+          <button
+            type="button"
+            className="hw-remove-overlay-bg"
+            aria-label="Close"
+            onClick={() => setTurnedInItem(null)}
+          />
+          <div className="hw-remove-modal" role="dialog" aria-labelledby="hw-turned-in-title">
+            <p id="hw-turned-in-title" className="hw-remove-title">
+              Mark {turnedInItem.title} as done?
+            </p>
+            <div className="hw-remove-actions">
+              <button type="button" className="hw-keep" onClick={() => setTurnedInItem(null)}>
+                Go back
+              </button>
+              <button
+                type="button"
+                className="hw-yes-remove"
+                onClick={() => {
+                  confirmTaskComplete(turnedInItem.id);
+                  setTurnedInItem(null);
+                }}
+              >
+                Yes, mark done
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {removeTaskItem && (

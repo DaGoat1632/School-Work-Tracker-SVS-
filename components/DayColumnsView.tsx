@@ -11,6 +11,7 @@ import {
 } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { formatWeekday } from "@/lib/time";
+import { commuteToEvent, locationHint, mapsRouteUrl } from "@/lib/travel";
 
 const START_HOUR = 6;
 const END_HOUR = 22;
@@ -27,6 +28,8 @@ type TimelineItem = {
   status?: string;
   workId?: string;
   taskId?: string;
+  mapsUrl?: string | null;
+  locationNote?: string;
 };
 
 function buildItems(
@@ -35,18 +38,25 @@ function buildItems(
 ): TimelineItem[] {
   const items: TimelineItem[] = [];
 
-  for (const event of column.dayEvents) {
+  const dayEvents = [...column.dayEvents].sort(
+    (a, b) => minutesOf(a.startTime) - minutesOf(b.startTime),
+  );
+  for (const [index, event] of dayEvents.entries()) {
     const start = minutesOf(event.startTime);
     const end = minutesOf(event.endTime);
-    if (event.travelMinutesBefore > 0) {
+    const previous = dayEvents[index - 1];
+    const commute = commuteToEvent(event, previous);
+    const mapsUrl = commute.show ? mapsRouteUrl(previous?.location, event.location) : null;
+    if (mapsUrl) {
       items.push({
         id: `${event.id}-tb`,
-        title: `Travel → ${event.title}`,
-        startMin: Math.max(0, start - event.travelMinutesBefore),
+        title: "check travel time",
+        startMin: Math.max(0, start - commute.minutes),
         endMin: start,
         kind: "travel",
         color: "var(--travel)",
-        minutes: event.travelMinutesBefore,
+        minutes: commute.minutes,
+        mapsUrl,
       });
     }
     items.push({
@@ -57,18 +67,8 @@ function buildItems(
       kind: "event",
       color: eventColor(event.category),
       minutes: Math.max(0, end - start),
+      locationNote: locationHint(previous, event),
     });
-    if (event.travelMinutesAfter > 0) {
-      items.push({
-        id: `${event.id}-ta`,
-        title: `Travel ← ${event.title}`,
-        startMin: end,
-        endMin: end + event.travelMinutesAfter,
-        kind: "travel",
-        color: "var(--travel)",
-        minutes: event.travelMinutesAfter,
-      });
-    }
   }
 
   const coach = getCoachDayPlan(state, column.day);
@@ -179,17 +179,30 @@ function DayTimeline({
                   style={{ background: item.color }}
                 >
                   <div className="timeline-block-main">
-                    <p className="timeline-title">{item.title}</p>
+                    {item.mapsUrl ? (
+                      <a
+                        className="day-travel"
+                        href={item.mapsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {item.title}
+                      </a>
+                    ) : (
+                      <p className="timeline-title">{item.title}</p>
+                    )}
                     <p className="timeline-meta">
                       {formatClock(toClock(item.startMin))} –{" "}
                       {formatClock(toClock(item.endMin))}
                       {item.kind === "work" ? " · work" : ""}
                       {item.kind === "break" ? " · break" : ""}
                       {item.kind === "personal" ? " · personal" : ""}
-                      {item.kind === "travel" ? " · travel" : ""}
                       {item.kind === "free" ? " · free time" : ""}
                       {item.kind === "due" ? " · due" : ""}
                     </p>
+                    {item.locationNote ? (
+                      <p className="day-travel-hint">{item.locationNote}</p>
+                    ) : null}
                   </div>
                   {item.kind === "work" && item.workId && (
                     <label className="timeline-check">
@@ -240,31 +253,49 @@ function DayTimeline({
                 const end = Math.min(item.endMin, END_HOUR * 60);
                 const start = Math.max(item.startMin, START_HOUR * 60);
                 const h = Math.max(((end - start) / TOTAL_MIN) * 100, 2.2);
-                return (
+                const block = (
+                  <>
+                    <strong>{item.title}</strong>
+                    <span>{formatDuration(item.minutes)}</span>
+                  </>
+                );
+                const style = {
+                  top: `${top}%`,
+                  height: `${h}%`,
+                  background: item.color,
+                  opacity:
+                    item.status === "done"
+                      ? 0.4
+                      : item.kind === "break"
+                        ? 0.85
+                        : item.kind === "travel"
+                          ? 0.7
+                          : item.kind === "free"
+                            ? 0.35
+                            : item.kind === "due"
+                              ? 0.9
+                              : 0.95,
+                } as const;
+                return item.mapsUrl ? (
+                  <a
+                    key={`rail-${item.id}`}
+                    className="timeline-rail-block"
+                    href={item.mapsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={style}
+                    title={`${item.title} · ${formatDuration(item.minutes)}`}
+                  >
+                    {block}
+                  </a>
+                ) : (
                   <div
                     key={`rail-${item.id}`}
                     className="timeline-rail-block"
-                    style={{
-                      top: `${top}%`,
-                      height: `${h}%`,
-                      background: item.color,
-                      opacity:
-                        item.status === "done"
-                          ? 0.4
-                          : item.kind === "break"
-                            ? 0.85
-                          : item.kind === "travel"
-                            ? 0.7
-                            : item.kind === "free"
-                              ? 0.35
-                              : item.kind === "due"
-                                ? 0.9
-                              : 0.95,
-                    }}
+                    style={style}
                     title={`${item.title} · ${formatDuration(item.minutes)}`}
                   >
-                    <strong>{item.title}</strong>
-                    <span>{formatDuration(item.minutes)}</span>
+                    {block}
                   </div>
                 );
               })}

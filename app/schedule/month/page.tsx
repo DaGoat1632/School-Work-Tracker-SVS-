@@ -1,7 +1,10 @@
-"use client";
-
+import { Suspense } from "react";
 import { MonthBoard } from "@/components/MonthBoard";
 
 export default function MonthSchedulePage() {
-  return <MonthBoard />;
+  return (
+    <Suspense fallback={<p className="text-sm text-[var(--ink-soft)]">Loading calendar…</p>}>
+      <MonthBoard />
+    </Suspense>
+  );
 }

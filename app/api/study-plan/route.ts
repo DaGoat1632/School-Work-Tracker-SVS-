@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildPlanningPrompt, parseAiStudyPlan } from "@/lib/aiStudyPlan";
+import { isPastDue } from "@/lib/due";
 import { dueIsSoon, isExamTask, type FreeWindow } from "@/lib/freeWindows";
 import { buildLocalStudyPlan, windowsForTask } from "@/lib/placeStudyPlan";
 import type { FixedEvent, StudySession } from "@/lib/types";
@@ -35,6 +36,9 @@ export async function POST(request: Request) {
 
   const now = body.now ? new Date(body.now) : new Date();
   const dueAt = body.task.dueAt;
+  if (isPastDue(dueAt, now)) {
+    return NextResponse.json({ ok: true, blocked: "pastDue", windows: [] as FreeWindow[] });
+  }
   const exam = isExamTask({ type: body.task.type, title: body.task.title });
   const hoursNeeded =
     body.task.hoursNeeded ??

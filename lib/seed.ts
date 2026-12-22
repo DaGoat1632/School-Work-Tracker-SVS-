@@ -15,8 +15,9 @@ export function createSeedState(): AppState {
       startTime: "08:00",
       endTime: "15:10",
       daysOfWeek: [1, 2, 3, 4, 5],
+      location: "Lincoln High School",
       travelMinutesBefore: 25,
-      travelMinutesAfter: 20,
+      travelMinutesAfter: 0,
     },
     {
       id: uid(),
@@ -25,8 +26,9 @@ export function createSeedState(): AppState {
       startTime: "16:30",
       endTime: "18:00",
       daysOfWeek: [2, 4],
+      location: "City Park Soccer Fields",
       travelMinutesBefore: 15,
-      travelMinutesAfter: 20,
+      travelMinutesAfter: 0,
     },
     {
       id: uid(),
@@ -35,8 +37,9 @@ export function createSeedState(): AppState {
       startTime: "15:30",
       endTime: "17:00",
       daysOfWeek: [3],
+      location: "Lincoln High School",
       travelMinutesBefore: 10,
-      travelMinutesAfter: 15,
+      travelMinutesAfter: 0,
     },
   ];
 
@@ -96,5 +99,8 @@ export function createSeedState(): AppState {
     lastPlannedAt: null,
     planReady: false,
     dismissedNotificationIds: [],
+    dismissedCompletePromptIds: [],
+    completePromptTaskId: null,
+    sessionDonePromptId: null,
   };
 }

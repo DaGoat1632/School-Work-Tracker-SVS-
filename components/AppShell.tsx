@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   IconActivity,
   IconBell,
@@ -12,20 +12,24 @@ import {
   IconMic,
   IconWeek,
 } from "@/components/Icons";
+import { CompleteTaskPrompt } from "@/components/CompleteTaskPrompt";
+import { SessionDonePrompt } from "@/components/SessionDonePrompt";
+import { useVoiceUi, VoiceUiProvider } from "@/components/VoiceAssistant";
+import { getActiveNav, NAV_ITEMS } from "@/lib/nav";
 import { useStore } from "@/lib/store";
-import { addDays, startOfWeek } from "@/lib/time";
+import { monthLabel, parseMonthKey, viewedWeekMonday, weekRangeLabel } from "@/lib/time";
 
-const NAV = [
-  { href: "/", label: "Home", icon: IconHome },
-  { href: "/schedule/week", label: "This week", icon: IconWeek },
-  { href: "/schedule/month", label: "This month", icon: IconCalendar },
-  { href: "/homework", label: "Homework", icon: IconList },
-  { href: "/activities", label: "Activities", icon: IconActivity },
-  { href: "/reminders", label: "Reminders", icon: IconBell },
-  { href: "/settings", label: "Settings", icon: IconGear },
-];
+const NAV_ICONS = {
+  "/": IconHome,
+  "/schedule/week": IconWeek,
+  "/schedule/month": IconCalendar,
+  "/homework": IconList,
+  "/activities": IconActivity,
+  "/reminders": IconBell,
+  "/settings": IconGear,
+} as const;
 
-function pageCopy(pathname: string, name: string) {
+function pageCopy(pathname: string, name: string, search: URLSearchParams) {
   const date = new Date().toLocaleDateString([], {
     weekday: "long",
     month: "long",
@@ -33,20 +37,17 @@ function pageCopy(pathname: string, name: string) {
   });
   if (pathname === "/") return { title: `Hey ${name}`, subtitle: date };
   if (pathname.startsWith("/schedule/month")) {
-    const month = new Date().toLocaleDateString([], { month: "long", year: "numeric" });
+    const month = parseMonthKey(search.get("month"));
     return {
-      title: "This month",
-      subtitle: `${month} · activities, sports, and study sessions`,
+      title: "Calendar",
+      subtitle: `${monthLabel(month)} · activities, sports, and study sessions`,
     };
   }
   if (pathname.startsWith("/schedule/week")) {
-    const start = startOfWeek(new Date());
-    const end = addDays(start, 6);
-    const left = start.toLocaleDateString([], { month: "short", day: "numeric" });
-    const right = end.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+    const monday = viewedWeekMonday(search.get("week"));
     return {
-      title: "This week",
-      subtitle: `${left} – ${right} · activities, sports, and homework together`,
+      title: "Schedule",
+      subtitle: `${weekRangeLabel(monday)} · activities, sports, and homework together`,
     };
   }
   if (pathname.startsWith("/homework/") && pathname !== "/homework") {
@@ -74,10 +75,20 @@ function pageCopy(pathname: string, name: string) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <VoiceUiProvider>
+      <AppShellBody>{children}</AppShellBody>
+    </VoiceUiProvider>
+  );
+}
+
+function AppShellBody({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const voice = useVoiceUi();
+  const search = useSearchParams();
   const { state, hydrated } = useStore();
   const name = state.preferences.studentName || "there";
-  const copy = pageCopy(pathname, name);
+  const copy = pageCopy(pathname, name, search);
   const initial = name.slice(0, 1).toUpperCase();
 
   return (
@@ -94,12 +105,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex flex-col gap-0.5">
-          {NAV.map((link) => {
-            const Icon = link.icon;
-            const active =
-              link.href === "/"
-                ? pathname === "/"
-                : pathname === link.href || pathname.startsWith(`${link.href}/`);
+          {NAV_ITEMS.map((link) => {
+            const Icon = NAV_ICONS[link.href];
+            const active = getActiveNav(pathname)?.href === link.href;
             return (
               <Link
                 key={link.href}
@@ -115,12 +123,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <Link href="/add/work" className="voice-btn mt-auto">
+        <button
+          type="button"
+          className="voice-btn mt-auto"
+          aria-label="Talk to Schedi"
+          onClick={() => voice.open()}
+        >
           <span className="sidebar-icon mt-0.5" style={{ color: "var(--orange)" }}>
             <IconMic />
           </span>
-          <span className="text-sm leading-snug">Say it — add anything by voice</span>
-        </Link>
+          <span className="text-sm leading-snug">Say it — add or ask by voice</span>
+        </button>
       </aside>
 
       <div className="workspace">
@@ -130,9 +143,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <p className="sub">{copy.subtitle}</p>
           </div>
           <div className="flex items-center gap-2">
-            <Link href="/add/work" className="btn work">
-              + Add task
-            </Link>
+            {pathname.startsWith("/add/sports") ||
+            pathname.startsWith("/add/extracurricular") ||
+            pathname.startsWith("/add/other") ? (
+              <Link href="/add/work" className="btn work">
+                + Add task
+              </Link>
+            ) : pathname.startsWith("/activities") || pathname.startsWith("/add/work") ? (
+              <Link href="/add/sports" className="btn work">
+                + Add activity
+              </Link>
+            ) : (
+              <Link href="/add/work" className="btn work">
+                + Add task
+              </Link>
+            )}
             <div className="avatar" aria-hidden>
               {initial}
             </div>
@@ -141,6 +166,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="main">
           {hydrated ? children : <p className="text-[var(--ink-soft)]">Loading…</p>}
         </div>
+        {hydrated ? (
+          <>
+            <CompleteTaskPrompt />
+            <SessionDonePrompt />
+          </>
+        ) : null}
       </div>
     </div>
   );

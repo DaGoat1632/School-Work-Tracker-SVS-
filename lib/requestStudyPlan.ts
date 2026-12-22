@@ -1,6 +1,8 @@
 import { stampPlanDates } from "./aiStudyPlan";
+import { isPastDue } from "./due";
 import type { FreeWindow } from "./freeWindows";
 import { ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
+import { remainingMinutes } from "./studySessions";
 import type { AiStudyPlan, FixedEvent, StudySession, Task } from "./types";
 
 export type StudyPlanResponse = {
@@ -9,6 +11,7 @@ export type StudyPlanResponse = {
   windows?: FreeWindow[];
   emergency?: boolean;
   noWindows?: boolean;
+  blocked?: "pastDue";
   onlyWindow?: FreeWindow;
   message?: string;
   error?: string;
@@ -19,6 +22,9 @@ export async function requestStudyPlan(input: {
   events: FixedEvent[];
   studySessions: StudySession[];
 }): Promise<StudyPlanResponse> {
+  if (isPastDue(input.task.dueAt)) {
+    return { ok: true, blocked: "pastDue", windows: [] };
+  }
   const response = await fetch("/api/study-plan", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -29,8 +35,8 @@ export async function requestStudyPlan(input: {
         className: input.task.className,
         type: input.task.type,
         dueAt: input.task.dueAt,
-        hoursNeeded: ((input.task.remainingMinutes || input.task.estimatedMinutes) || 60) / 60,
-        estimatedMinutes: input.task.remainingMinutes || input.task.estimatedMinutes,
+        hoursNeeded: remainingMinutes(input.task, input.studySessions) / 60,
+        estimatedMinutes: remainingMinutes(input.task, input.studySessions),
         difficulty: input.task.difficulty,
         priority: input.task.priority,
         canSplit: input.task.canSplit,
@@ -41,6 +47,7 @@ export async function requestStudyPlan(input: {
         dateKey: session.dateKey,
         startMin: session.startMin,
         endMin: session.endMin,
+        completed: session.completed,
       })),
       now: new Date().toISOString(),
       excludeTaskId: input.task.id,
@@ -57,11 +64,24 @@ export async function planHoursForTask(input: {
   task: Task;
   events: FixedEvent[];
   studySessions: StudySession[];
-}): Promise<{ plan?: AiStudyPlan; windows: FreeWindow[]; noWindows?: boolean; emergency?: boolean }> {
+  now?: Date;
+}): Promise<{
+  plan?: AiStudyPlan;
+  windows: FreeWindow[];
+  noWindows?: boolean;
+  emergency?: boolean;
+  blocked?: "pastDue";
+}> {
+  if (isPastDue(input.task.dueAt, input.now)) {
+    return { blocked: "pastDue", windows: [] };
+  }
+  const left = remainingMinutes(input.task, input.studySessions);
+  const planTask = { ...input.task, remainingMinutes: left };
   const windows = windowsForTask({
     task: input.task,
     events: input.events,
     studySessions: input.studySessions,
+    now: input.now,
   });
   let remote: StudyPlanResponse;
   try {
@@ -76,7 +96,7 @@ export async function planHoursForTask(input: {
   const stamped = remote.plan
     ? stampPlanDates(remote.plan, planWindows, input.task.dueAt)
     : undefined;
-  const plan = ensurePlacedPlan(input.task, stamped, planWindows);
+  const plan = ensurePlacedPlan(planTask, stamped, planWindows);
   if (!plan.plan.length) {
     return { noWindows: true, windows: planWindows };
   }

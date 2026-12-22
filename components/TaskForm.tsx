@@ -2,25 +2,18 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { IconMic } from "@/components/Icons";
+import { useVoiceUi } from "@/components/VoiceAssistant";
 import {
   NoFreeTimeModal,
   PlanFallbackModal,
   StudyPlanModal,
 } from "@/components/StudyPlanModal";
 import { TASK_TYPES } from "@/lib/labels";
+import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { isExamType } from "@/lib/freeWindows";
 import { useStore } from "@/lib/store";
 import type { AiStudyPlan, Difficulty, Task, TaskPriority, TaskType } from "@/lib/types";
-
-type SpeechRec = {
-  lang: string;
-  start: () => void;
-  stop: () => void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-};
 
 type SavePhase = "idle" | "saving" | "planning";
 type AfterSave =
@@ -57,6 +50,7 @@ function pause(ms: number) {
 
 export function TaskForm() {
   const { addTask, saveAiPlan, addPlanToSchedule, state } = useStore();
+  const voice = useVoiceUi();
   const [title, setTitle] = useState("");
   const [className, setClassName] = useState("");
   const [type, setType] = useState<TaskType>("homework");
@@ -65,33 +59,9 @@ export function TaskForm() {
   const [difficulty, setDifficulty] = useState<Difficulty>("medium");
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [canSplit, setCanSplit] = useState(true);
-  const [listening, setListening] = useState(false);
   const [phase, setPhase] = useState<SavePhase>("idle");
   const [dots, setDots] = useState(1);
   const [afterSave, setAfterSave] = useState<AfterSave | null>(null);
-
-  useEffect(() => {
-    if (!listening) return;
-    const Ctor =
-      (window as unknown as { SpeechRecognition?: new () => SpeechRec }).SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec })
-        .webkitSpeechRecognition;
-    if (!Ctor) {
-      setListening(false);
-      return;
-    }
-    const rec = new Ctor();
-    rec.lang = "en-US";
-    rec.onresult = (event) => {
-      const said = event.results[0]?.[0]?.transcript ?? "";
-      if (said) setTitle(said.replace(/^add\s+/i, "").trim());
-      setListening(false);
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start();
-    return () => rec.stop();
-  }, [listening]);
 
   useEffect(() => {
     if (phase !== "planning") {
@@ -177,7 +147,8 @@ export function TaskForm() {
       <button
         type="button"
         className="voice-box flex w-full items-center gap-3 text-left"
-        onClick={() => setListening(true)}
+        aria-label="Talk to Schedi"
+        onClick={() => voice.open()}
       >
         <span style={{ color: "var(--orange)" }}>
           <IconMic />
@@ -185,7 +156,7 @@ export function TaskForm() {
         <span>
           <span className="block text-sm">Say it instead</span>
           <span className="mt-0.5 block text-xs text-[var(--ink-soft)]">
-            {listening ? "Listening…" : "Math homework due tomorrow, one hour"}
+            Math homework due tomorrow, one hour
           </span>
         </span>
       </button>
@@ -308,17 +279,22 @@ export function TaskForm() {
         </button>
       </form>
 
-      {afterSave?.kind === "plan" && (
-        <StudyPlanModal
-          task={afterSave.task}
-          plan={afterSave.plan}
-          onAdd={() => {
-            addPlanToSchedule(afterSave.task.id);
-            setAfterSave(null);
-          }}
-          onClose={() => setAfterSave(null)}
-        />
-      )}
+      {afterSave?.kind === "plan" &&
+        (() => {
+          const live = state.tasks.find((item) => item.id === afterSave.task.id) ?? afterSave.task;
+          const plan = planFromStudySessions(live, state.studySessions) ?? afterSave.plan;
+          return (
+            <StudyPlanModal
+              task={live}
+              plan={plan}
+              onAdd={() => {
+                addPlanToSchedule(live.id);
+                setAfterSave(null);
+              }}
+              onClose={() => setAfterSave(null)}
+            />
+          );
+        })()}
       {afterSave?.kind === "noTime" && (
         <NoFreeTimeModal task={afterSave.task} onClose={() => setAfterSave(null)} />
       )}

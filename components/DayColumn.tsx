@@ -1,0 +1,167 @@
+"use client";
+
+import { TypeIcon } from "@/components/TypeIcon";
+import { formatClock, formatClockRange, formatDuration, toTimeInput } from "@/lib/format";
+import { TASK_TYPES } from "@/lib/labels";
+import { freeMinutesLabel } from "@/lib/overview";
+import { listDayOverlaps, scheduleForWeekPanel, type DayScheduleRow } from "@/lib/schedule";
+import { useStore } from "@/lib/store";
+import { formatWeekday, toISODate } from "@/lib/time";
+import { glyphIcon, scheduleRowTypeGlyph } from "@/lib/typeIcons";
+
+function toneClass(row: DayScheduleRow): string {
+  if (row.kind === "due") return "risk";
+  if (row.kind === "study") return "homework";
+  if (row.kind === "school") return "school";
+  if (row.kind === "free") return "free";
+  if (row.category === "sports") return "sport";
+  if (row.category === "commute") return "travel";
+  return "club";
+}
+
+function occupancyId(row: DayScheduleRow) {
+  return row.sessionId ?? row.activityId ?? row.id;
+}
+
+export function ScheduleEventCard({
+  row,
+  conflict = false,
+}: {
+  row: DayScheduleRow;
+  conflict?: boolean;
+}) {
+  const { state, clickSessionDone } = useStore();
+  const task = row.taskId ? state.tasks.find((item) => item.id === row.taskId) : undefined;
+  const typeLabel =
+    row.kind === "study"
+      ? (TASK_TYPES.find((item) => item.value === task?.type)?.label ?? "Homework")
+      : row.kind === "due"
+        ? "Due"
+        : row.kind === "school"
+          ? "School"
+          : row.kind === "free"
+            ? "Free"
+            : row.category === "sports"
+              ? "Sports"
+              : "Activity";
+  const minutes = row.start != null && row.end != null ? Math.max(0, row.end - row.start) : 0;
+  const time =
+    row.start != null && row.end != null
+      ? row.kind === "activity"
+        ? formatClock(toTimeInput(row.start))
+        : formatClockRange(row.start, row.end)
+      : "";
+  const title =
+    row.kind === "study" ? (task?.title ?? row.title.replace(/^Study:\s*/, "")) : row.title;
+  const done = Boolean(row.completed);
+  const visual = scheduleRowTypeGlyph(row, task);
+  const travelIcon = glyphIcon("bus");
+  const travel = row.travelBefore;
+
+  return (
+    <div>
+      {travel?.mapsUrl ? (
+        <a
+          className="day-travel"
+          href={travel.mapsUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <TypeIcon kind="travel" icon={travelIcon} />
+          check travel time
+        </a>
+      ) : row.travelHint ? (
+        <p className="day-travel-hint">{row.travelHint}</p>
+      ) : null}
+      <div className={`day-card ${toneClass(row)} ${done ? "done" : ""} ${conflict ? "conflict" : ""}`}>
+        <div className="day-card-inner">
+          <TypeIcon
+            kind={conflict ? "conflict" : visual.kind}
+            icon={glyphIcon(conflict ? "alert-triangle" : visual.glyph)}
+          />
+          <div className="day-card-body">
+            {row.kind === "study" && (task?.type === "test" || task?.type === "quiz") && (
+              <p className="day-card-badge">{task.type === "quiz" ? "Quiz" : "Test"}</p>
+            )}
+            <p className="day-card-title">{title}</p>
+            {time ? <p className="day-card-time">{time}</p> : null}
+            <p className="day-card-meta">
+              {typeLabel}
+              {minutes > 0 ? ` · ${formatDuration(minutes)}` : ""}
+              {conflict ? " · conflict" : ""}
+            </p>
+            {row.kind === "study" && row.sessionId && !row.taskCompleted && (
+              <button
+                type="button"
+                className="day-card-done"
+                aria-label={done ? `Mark ${title} not done` : `Mark ${title} done`}
+                aria-pressed={done}
+                onClick={() => clickSessionDone(row.sessionId!)}
+              >
+                <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
+                Done
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function DayColumn({
+  day,
+  selected = false,
+  today = false,
+  onSelect,
+  size = "week",
+}: {
+  day: Date;
+  selected?: boolean;
+  today?: boolean;
+  onSelect?: () => void;
+  size?: "week" | "day";
+}) {
+  const { state } = useStore();
+  const schedule = scheduleForWeekPanel(state, day);
+  const overlaps = listDayOverlaps(toISODate(day), state);
+  const conflictIds = new Set(overlaps.flatMap((hit) => [hit.leftId, hit.rightId]));
+  const cards = schedule.rows.filter((row) => row.kind !== "free");
+
+  return (
+    <article
+      className={`day-col ${size} ${today ? "today" : ""} ${selected ? "selected" : ""}`}
+    >
+      <header className="day-col-head">
+        {onSelect ? (
+          <button type="button" className="day-col-select" onClick={onSelect}>
+            <ColumnHead day={day} freeMinutes={schedule.freeMinutes} />
+          </button>
+        ) : (
+          <ColumnHead day={day} freeMinutes={schedule.freeMinutes} />
+        )}
+      </header>
+
+      <div className="day-col-cards">
+        {cards.map((row) => (
+          <ScheduleEventCard
+            key={row.id}
+            row={row}
+            conflict={conflictIds.has(occupancyId(row))}
+          />
+        ))}
+        {cards.length === 0 && <p className="day-col-empty">free</p>}
+      </div>
+    </article>
+  );
+}
+
+function ColumnHead({ day, freeMinutes }: { day: Date; freeMinutes: number }) {
+  return (
+    <>
+      <p className="day-col-dow">{formatWeekday(day)}</p>
+      <p className="day-col-num">{day.getDate()}</p>
+      <p className="day-col-free">{freeMinutesLabel(freeMinutes)}</p>
+    </>
+  );
+}

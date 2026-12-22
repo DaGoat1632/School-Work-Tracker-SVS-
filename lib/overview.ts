@@ -2,18 +2,24 @@ import { formatClockRange, formatHoursShort } from "./format";
 import {
   calculateFreeTime,
   createTaskPlan,
-  detectAllTimeConflicts,
-  getCoachDayPlan,
-  isAcademicSchoolDay,
-  occupanciesForEvent,
+  occupanciesForEventsOnDay,
   scheduleRank,
 } from "./planning";
+import { isExamTask, nightBeforeKey, STUDY_EVENING } from "./freeWindows";
 import { weekLoad, afterSchoolStart } from "./plan";
-import { isExamTask } from "./freeWindows";
+import { getDayDotStatus } from "./schedule";
+import { isPastDue } from "./due";
+import { remainingMinutes } from "./studySessions";
 import { addDays, formatWeekdayLong, isWeekend, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
 
 export type CompactTone = "school" | "sport" | "club" | "free" | "risk" | "travel" | "homework";
+
+export type CompactTravel = {
+  startMin: number;
+  endMin: number;
+  minutes: number;
+};
 
 export type CompactBlock = {
   id: string;
@@ -25,9 +31,12 @@ export type CompactBlock = {
   detail?: string;
   bestWindow?: boolean;
   study?: boolean;
+  done?: boolean;
+  travelBefore?: CompactTravel;
+  travelAfter?: CompactTravel;
 };
 
-export type DayDot = "activity" | "conflict" | "free" | "off";
+export type DayDot = "red" | "amber" | "orange" | "green" | "gray";
 
 export type HomeworkBadge = "Urgent" | "Soon" | "OK";
 
@@ -73,18 +82,44 @@ export function hoursPhrase(minutes: number): string {
   return Number(label) === 1 ? "1 hour" : `${label} hours`;
 }
 
+export function travelSummary(before: number, after: number): string | undefined {
+  if (before <= 0 && after <= 0) return undefined;
+  if (before > 0 && after > 0) return `+ ${before} min travel before, ${after} min after`;
+  if (before > 0) return `+ ${before} min travel before`;
+  return `+ ${after} min after`;
+}
+
+export function dayFreeMinutes(state: AppState, day: Date): number {
+  return dayFreeSpans(state, day).reduce((sum, span) => sum + span.minutes, 0);
+}
+
+function studySpanFromFree(span: { startMin: number; endMin: number }) {
+  const startMin =
+    span.endMin - STUDY_EVENING >= 20 && span.startMin < STUDY_EVENING
+      ? STUDY_EVENING
+      : span.startMin;
+  return { startMin, endMin: span.endMin, minutes: span.endMin - startMin };
+}
+
 function firstEveningSlot(state: AppState, day: Date) {
   const slots = calculateFreeTime(state, day, {
     now: startOfDay(day),
     includeWorkBlocks: false,
-  });
-  return slots
+  })
     .map((slot) => ({
       startMin: slot.startMin,
       endMin: Math.min(slot.endMin, 22 * 60),
     }))
     .filter((slot) => slot.endMin - slot.startMin >= 20)
-    .sort((a, b) => a.startMin - b.startMin)[0] ?? null;
+    .map(studySpanFromFree)
+    .filter((slot) => slot.endMin - slot.startMin >= 20)
+    .sort((a, b) => {
+      const aEve = a.startMin >= STUDY_EVENING ? 1 : 0;
+      const bEve = b.startMin >= STUDY_EVENING ? 1 : 0;
+      if (aEve !== bEve) return bEve - aEve;
+      return b.endMin - b.startMin - (a.endMin - a.startMin);
+    });
+  return slots[0] ?? null;
 }
 
 function longestEveningSlot(state: AppState, day: Date) {
@@ -163,12 +198,13 @@ function openStudyBusy(state: AppState, day: Date) {
 
 /** Busy blocks that start 30 minutes before an activity so free time stops then. */
 function paddedBusy(state: AppState, day: Date) {
-  const events = eventsOnDay(state, day).flatMap((event) => {
-    const eventStart = minOf(event.startTime);
-    return occupanciesForEvent(event, day).map((span) => ({
+  const events = occupanciesForEventsOnDay(state.events, day).map((span) => {
+    const event = state.events.find((item) => item.id === span.id);
+    const eventStart = event ? minOf(event.startTime) : span.startMin;
+    return {
       startMin: Math.min(span.startMin, eventStart - PREP_BEFORE_ACTIVITY),
       endMin: span.endMin,
-    }));
+    };
   });
   const study = openStudyBusy(state, day).map((span) => ({
     startMin: span.startMin - PREP_BEFORE_ACTIVITY,
@@ -210,7 +246,7 @@ export function dueDayWord(iso: string, now = new Date()): string {
   const diff = Math.round((due.getTime() - startOfDay(now).getTime()) / 86_400_000);
   if (diff <= 0) return "today";
   if (diff === 1) return "tomorrow";
-  return formatWeekdayLong(new Date(iso).getDay());
+  return formatWeekdayLong(weekday(new Date(iso)));
 }
 
 function eventDateKey(value?: string) {
@@ -228,6 +264,7 @@ export function eventsOnDay(state: AppState, day: Date) {
 }
 
 export function homeworkBadge(task: Task, state: AppState, now = new Date()): HomeworkBadge {
+  if (isPastDue(task.dueAt, now)) return "OK";
   const plan = createTaskPlan(task, state, now);
   const hours = (new Date(task.dueAt).getTime() - now.getTime()) / 3_600_000;
   if (plan.track === "overdue" || plan.track === "at_risk" || hours < 24) return "Urgent";
@@ -240,10 +277,13 @@ export function studyStreak(state: AppState, now = new Date()): number {
   for (let offset = 0; offset < 21; offset += 1) {
     const day = addDays(startOfDay(now), -offset);
     const key = toISODate(day);
-    const done = state.blocks.some(
+    const doneBlock = state.blocks.some(
       (block) => block.status === "done" && toISODate(new Date(block.start)) === key,
     );
-    if (done) {
+    const doneStudy = (state.studySessions ?? []).some(
+      (session) => session.dateKey === key && session.completed && !session.skipped,
+    );
+    if (doneBlock || doneStudy) {
       streak += 1;
       continue;
     }
@@ -270,30 +310,34 @@ export function tonightWindow(state: AppState, now = new Date()) {
       .filter((session) => !session.skipped)
       .map((session) => session.taskId),
   );
-  const open = state.tasks.filter((task) => !task.completed);
-  const upcomingTest = [...open]
-    .filter((task) => isExamTask(task))
+  const stillOpen = (task: Task) =>
+    !task.completed &&
+    !scheduledIds.has(task.id) &&
+    !task.planAddedToSchedule &&
+    remainingMinutes(task, state.studySessions ?? []) > 0;
+  const examEve = examsMissingEveReview(state, now)[0];
+  const upcomingTest = [...state.tasks]
+    .filter((task) => stillOpen(task) && isExamTask(task))
     .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())[0];
-  const unscheduled = [...open]
-    .filter(
-      (task) =>
-        !scheduledIds.has(task.id) &&
-        (task.remainingMinutes || task.estimatedMinutes) > 0,
-    )
+  const unscheduled = [...state.tasks]
+    .filter(stillOpen)
     .sort((a, b) => {
-      const rank = scheduleRank(a, now) - scheduleRank(b, now);
+      const rank = scheduleRank(a, now, state) - scheduleRank(b, now, state);
       if (rank !== 0) return rank;
       return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
     })[0];
-  const kind =
-    upcomingTest?.type === "quiz" || /\bquiz\b/i.test(upcomingTest?.title ?? "")
-      ? "quiz"
-      : "test";
-  const heroLine = upcomingTest
-    ? `Consider using your free time for your upcoming ${kind} — ${upcomingTest.title}.`
-    : unscheduled
-      ? `Use it for ${unscheduled.title} — due ${dueDayWord(unscheduled.dueAt, now)}`
-      : "Great time to get ahead";
+  const examKind = (task: Task) =>
+    task.type === "quiz" || /\bquiz\b/i.test(task.title) ? "quiz" : "test";
+  const todayKey = toISODate(now);
+  const heroLine = examEve
+    ? nightBeforeKey(examEve.dueAt) === todayKey
+      ? `${examKind(examEve) === "quiz" ? "Quiz" : "Test"} tomorrow — review ${examEve.title} tonight so you're ready.`
+      : `${examEve.title} is ${dueDayWord(examEve.dueAt, now)} — the day before has no study slot. Plan a short review so you're ready.`
+    : upcomingTest
+      ? `Consider using your free time for your upcoming ${examKind(upcomingTest)} — ${upcomingTest.title}.`
+      : unscheduled
+        ? `Use it for ${unscheduled.title} — due ${dueDayWord(unscheduled.dueAt, now)}`
+        : "Great time to get ahead";
   return {
     startMin: longest.startMin,
     endMin: longest.endMin,
@@ -305,18 +349,28 @@ export function tonightWindow(state: AppState, now = new Date()) {
 }
 
 export function homeConflicts(state: AppState, now = new Date()) {
+  const tonight = tonightWindow(state, now);
+  const todayKey = toISODate(now);
   return [...state.tasks]
-    .filter((task) => !task.completed)
-    .map((task) => ({ task, plan: createTaskPlan(task, state, now) }))
-    .filter(
-      ({ plan }) =>
-        plan.track === "at_risk" || plan.track === "overdue" || plan.shortBy > 0,
-    )
+    .filter((task) => !task.completed && !isPastDue(task.dueAt, now))
+    .map((task) => {
+      const plan = createTaskPlan(task, state, now);
+      const dueToday = toISODate(new Date(task.dueAt)) === todayKey;
+      const needed = remainingMinutes(task, state.studySessions ?? []);
+      const freeBefore = dueToday ? tonight.minutes : plan.availableBeforeDeadline;
+      const tight = dueToday
+        ? needed > freeBefore
+        : plan.track === "at_risk" || plan.track === "overdue" || plan.shortBy > 0;
+      return { task, dueToday, freeBefore, tight };
+    })
+    .filter((row) => row.tight)
     .sort((a, b) => new Date(a.task.dueAt).getTime() - new Date(b.task.dueAt).getTime())
     .slice(0, 2)
-    .map(({ task, plan }) => ({
+    .map(({ task, dueToday, freeBefore }) => ({
       id: task.id,
-      text: `${task.title} is due ${dueDayWord(task.dueAt, now)} — only ${hoursNice(plan.availableBeforeDeadline)} free before then. Tonight is your best window.`,
+      text: dueToday
+        ? `${task.title} is due today — ${hoursNice(freeBefore)} free tonight. Use this window before the deadline.`
+        : `${task.title} is due ${dueDayWord(task.dueAt, now)} — only ${hoursNice(freeBefore)} free before then. Tonight is your best window.`,
     }));
 }
 
@@ -344,69 +398,32 @@ export function upcomingDeadlineRows(state: AppState, now = new Date(), limit = 
     .map((task) => {
       const due = startOfDay(new Date(task.dueAt));
       const days = Math.round((due.getTime() - startOfDay(now).getTime()) / 86_400_000);
+      const pastDue = isPastDue(task.dueAt, now);
       const badge = homeworkBadge(task, state, now);
-      const daysLabel =
-        days < 0 ? "Overdue" : days === 0 ? "Today" : days === 1 ? "Tomorrow" : `${days} days`;
-      const needed = task.remainingMinutes || task.estimatedMinutes || 0;
+      const daysLabel = pastDue
+        ? "Past due"
+        : days === 0
+          ? "Today"
+          : days === 1
+            ? "Tomorrow"
+            : `${days} days`;
+      const needed = remainingMinutes(task, state.studySessions ?? []);
       return {
         task,
         badge,
         days,
         daysLabel,
-        dueToday: days === 0,
+        pastDue,
+        dueToday: !pastDue && days === 0,
         neededLabel: needed < 60 ? `${needed} min needed` : `${hoursNice(needed)} needed`,
       };
     });
-}
-
-export function compactTodaySchedule(state: AppState, now = new Date()): CompactBlock[] {
-  return todayScheduleRows(state, now);
 }
 
 function eventTone(category: AppState["events"][number]["category"]): CompactTone {
   if (category === "sports") return "sport";
   if (category === "school" || category === "commute") return category === "commute" ? "travel" : "school";
   return "club";
-}
-
-function eventBlocksOnDay(state: AppState, day: Date, includeTravel = true): CompactBlock[] {
-  const blocks: CompactBlock[] = [];
-  const events = [...eventsOnDay(state, day)].sort(
-    (a, b) => minOf(a.startTime) - minOf(b.startTime),
-  );
-  for (const event of events) {
-    const startMin = minOf(event.startTime);
-    const endMin = minOf(event.endTime);
-    if (includeTravel && event.travelMinutesBefore > 0) {
-      blocks.push({
-        id: `${event.id}-tb`,
-        title: `Travel to ${event.title}`,
-        startMin: startMin - event.travelMinutesBefore,
-        endMin: startMin,
-        minutes: event.travelMinutesBefore,
-        tone: "travel",
-      });
-    }
-    blocks.push({
-      id: event.id,
-      title: event.title,
-      startMin,
-      endMin,
-      minutes: Math.max(0, endMin - startMin),
-      tone: eventTone(event.category),
-    });
-    if (includeTravel && event.travelMinutesAfter > 0) {
-      blocks.push({
-        id: `${event.id}-ta`,
-        title: event.category === "sports" ? "Travel home" : `Travel from ${event.title}`,
-        startMin: endMin,
-        endMin: endMin + event.travelMinutesAfter,
-        minutes: event.travelMinutesAfter,
-        tone: "travel",
-      });
-    }
-  }
-  return blocks;
 }
 
 export function studyBlocksForDay(state: AppState, day: Date): CompactBlock[] {
@@ -428,115 +445,18 @@ export function studyBlocksForDay(state: AppState, day: Date): CompactBlock[] {
     });
 }
 
-export function todayScheduleRows(state: AppState, now = new Date()): CompactBlock[] {
-  const day = startOfDay(now);
-  const dateKey = toISODate(day);
-  const study = (state.studySessions ?? [])
-    .filter(
-      (session) =>
-        session.dateKey === dateKey &&
-        !session.completed &&
-        !session.skipped &&
-        session.endMin > session.startMin,
-    )
-    .map((session) => {
-      const task = state.tasks.find((item) => item.id === session.taskId);
-      return {
-        id: session.id,
-        title: `Study: ${task?.title ?? "session"}`,
-        startMin: session.startMin,
-        endMin: session.endMin,
-        minutes: Math.max(0, session.endMin - session.startMin),
-        tone: "homework" as const,
-        detail: session.focus,
-        study: true,
-      };
-    });
-
-  const rows: CompactBlock[] = [...eventBlocksOnDay(state, day), ...study];
-
-  for (const span of dayFreeSpans(state, day)) {
-    rows.push({
-      id: `free-${span.startMin}`,
-      title: span.startMin >= EVENING_START ? "Free evening" : "Free time",
-      startMin: span.startMin,
-      endMin: span.endMin,
-      minutes: span.minutes,
-      tone: "free",
-    });
-  }
-
-  if (rows.length === 0) return [];
-
-  return rows.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
-}
-
-export function compactBlocksForDay(
-  state: AppState,
-  day: Date,
-  now = new Date(),
-): CompactBlock[] {
-  const events = eventsOnDay(state, day);
-  const blocks: CompactBlock[] = [...eventBlocksOnDay(state, day)];
-
-  const dueToday = state.tasks
-    .filter(
-      (task) =>
-        !task.completed &&
-        !isExamTask(task) &&
-        !(state.studySessions ?? []).some((session) => session.taskId === task.id && !session.skipped) &&
-        (task.remainingMinutes || task.estimatedMinutes) > 0 &&
-        toISODate(new Date(task.dueAt)) === toISODate(day),
-    )
-    .sort((a, b) => scheduleRank(a, now) - scheduleRank(b, now));
-
-  const evening = firstEveningSlot(state, day);
-  let cursor = evening?.startMin ?? 17 * 60;
-  const eveningEnd = evening?.endMin ?? 22 * 60;
-  for (const task of dueToday.slice(0, 2)) {
-    const needed = task.remainingMinutes || task.estimatedMinutes || 30;
-    const remaining = Math.max(0, eveningEnd - cursor);
-    const fits = needed <= remaining && remaining >= 20;
-    const take = fits ? needed : Math.max(20, remaining);
-    blocks.push({
-      id: `hw-${task.id}`,
-      title: fits ? task.title : `${task.title} (conflict)`,
-      startMin: cursor,
-      endMin: cursor + take,
-      minutes: needed,
-      tone: fits ? "homework" : "risk",
-      detail: neededLabel(needed),
-    });
-    cursor += take + 10;
-  }
-
-  blocks.push(...studyBlocksForDay(state, day));
-
-  const open =
-    events.length === 0 &&
-    dueToday.length === 0;
-  if (!open) {
-    const best = longestEveningSlot(state, day);
-    if (best) {
-      const startMin = snapFreeStart(dueToday.length > 0 ? Math.max(best.startMin, cursor) : best.startMin);
-      const endMin = snapFreeEnd(best.endMin);
-      const minutes = endMin - startMin;
-      if (minutes >= 20) {
-        blocks.push({
-          id: `free-${toISODate(day)}-${startMin}`,
-          title: "Free time",
-          startMin,
-          endMin,
-          minutes,
-          tone: "free",
-          bestWindow: true,
-          detail: hoursPhrase(minutes),
-        });
-      }
-    }
-  }
-
-  return blocks.sort((a, b) => a.startMin - b.startMin);
+function examsMissingEveReview(state: AppState, now = new Date()) {
+  const today = startOfDay(now);
+  return [...state.tasks]
+    .filter((task) => !task.completed && isExamTask(task))
+    .filter((task) => startOfDay(new Date(task.dueAt)) > today)
+    .filter((task) => {
+      const eve = nightBeforeKey(task.dueAt);
+      return !(state.studySessions ?? []).some(
+        (session) => session.taskId === task.id && session.dateKey === eve && !session.skipped,
+      );
+    })
+    .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
 }
 
 export function homeworkConflictForDay(state: AppState, day: Date, now = new Date()) {
@@ -545,19 +465,19 @@ export function homeworkConflictForDay(state: AppState, day: Date, now = new Dat
       !task.completed &&
       !isExamTask(task) &&
       !(state.studySessions ?? []).some((session) => session.taskId === task.id && !session.skipped) &&
-      (task.remainingMinutes || task.estimatedMinutes) > 0 &&
+      remainingMinutes(task, state.studySessions ?? []) > 0 &&
       toISODate(new Date(task.dueAt)) === toISODate(day),
   );
   if (dueToday.length === 0) return null;
   const evening = firstEveningSlot(state, day);
   const free = evening ? evening.endMin - evening.startMin : 0;
   const needed = dueToday.reduce(
-    (sum, task) => sum + (task.remainingMinutes || task.estimatedMinutes || 0),
+    (sum, task) => sum + remainingMinutes(task, state.studySessions ?? []),
     0,
   );
   const worst = [...dueToday].sort(
     (a, b) =>
-      (b.remainingMinutes || b.estimatedMinutes) - (a.remainingMinutes || a.estimatedMinutes),
+      remainingMinutes(b, state.studySessions ?? []) - remainingMinutes(a, state.studySessions ?? []),
   )[0];
   if (needed <= free) return null;
   return {
@@ -567,23 +487,12 @@ export function homeworkConflictForDay(state: AppState, day: Date, now = new Dat
   };
 }
 
-export function dayDot(state: AppState, day: Date, now = new Date()): DayDot {
-  if (dayHasConflict(state, day, now)) return "conflict";
-  const events = eventsOnDay(state, day);
-  const homeworkDue = state.tasks.some(
-    (task) =>
-      !task.completed && toISODate(new Date(task.dueAt)) === toISODate(day),
-  );
-  if (events.some((event) => event.category !== "school") || homeworkDue) return "activity";
-  if (studyBlocksForDay(state, day).length > 0) return "activity";
-  if (!isAcademicSchoolDay(state, day) && events.length === 0) return "off";
-  return "free";
+export function dayDot(state: AppState, day: Date): DayDot {
+  return getDayDotStatus(toISODate(day), state);
 }
 
-export function dayHasConflict(state: AppState, day: Date, now = new Date()): boolean {
-  const key = toISODate(day);
-  if (detectAllTimeConflicts(state, now).some((hit) => hit.dateKey === key)) return true;
-  return homeworkConflictForDay(state, day, now) != null;
+export function dayHasConflict(state: AppState, day: Date): boolean {
+  return getDayDotStatus(toISODate(day), state) === "red";
 }
 
 export function weekDays(now = new Date()) {
@@ -627,12 +536,25 @@ export function freeMinutesLabel(minutes: number): string {
   return `${hoursNice(minutes)} free`;
 }
 
+export function weekStudyWindows(state: AppState, monday: Date) {
+  return weekDays(monday)
+    .map((day) => {
+      const slot = firstEveningSlot(state, day);
+      if (!slot || slot.minutes < 60) return null;
+      return {
+        key: toISODate(day),
+        label: `${formatWeekdayLong(weekday(day))} evening · ${hoursNice(slot.minutes)} free`,
+      };
+    })
+    .filter((item): item is { key: string; label: string } => item != null);
+}
+
 export function isOpenCalendarDay(state: AppState, day: Date): boolean {
   const events = eventsOnDay(state, day);
   const homeworkDue = state.tasks.some(
     (task) =>
       !task.completed &&
-      (task.remainingMinutes || task.estimatedMinutes) > 0 &&
+      remainingMinutes(task, state.studySessions ?? []) > 0 &&
       toISODate(new Date(task.dueAt)) === toISODate(day),
   );
   return events.length === 0 && !homeworkDue && studyBlocksForDay(state, day).length === 0;

@@ -1,76 +1,92 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ScheduleDayDetail } from "@/components/ScheduleDayDetail";
 import { ScheduleRangeNav } from "@/components/ScheduleRangeNav";
-import { formatClock, toTimeInput } from "@/lib/format";
-import {
-  activityChipsForDay,
-  compactBlocksForDay,
-  dayHasConflict,
-  freeMinutesLabel,
-  hoursPhrase,
-  isOpenCalendarDay,
-  monthGridDays,
-} from "@/lib/overview";
-import { getCoachDayPlan } from "@/lib/planning";
+import { activityChipsForDay, monthGridDays } from "@/lib/overview";
+import { conflictsForDisplayedRange } from "@/lib/planning";
+import { getDayDotStatus } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
 import {
   addMonths,
-  formatWeekdayLong,
-  startOfDay,
+  DAYS_MON_FIRST,
+  monthKey,
+  monthLabel,
+  monthViewHref,
+  parseISODate,
+  parseMonthKey,
   startOfMonth,
   toISODate,
 } from "@/lib/time";
 
-function timeLabel(startMin: number): string {
-  return formatClock(toTimeInput(startMin));
-}
-
 export function MonthBoard() {
   const { state } = useStore();
+  const router = useRouter();
+  const params = useSearchParams();
   const now = new Date();
-  const [cursor, setCursor] = useState(() => startOfMonth(now));
-  const [selectedKey, setSelectedKey] = useState(toISODate(now));
   const todayKey = toISODate(now);
-  const monthStart = startOfMonth(cursor);
+  const monthStart = parseMonthKey(params.get("month"), now);
   const grid = useMemo(() => monthGridDays(monthStart), [monthStart]);
+  const overlapDays = useMemo(() => {
+    const hits = conflictsForDisplayedRange(state, grid[0], grid[grid.length - 1]);
+    return new Set(hits.map((hit) => hit.dateKey));
+  }, [state.events, state.studySessions, grid]);
+  const dayFromUrl = parseISODate(params.get("day"));
+  const selectedKey =
+    dayFromUrl && grid.some((day) => toISODate(day) === toISODate(dayFromUrl))
+      ? toISODate(dayFromUrl)
+      : monthKey(monthStart) === monthKey(now)
+        ? todayKey
+        : toISODate(monthStart);
   const selected = grid.find((day) => toISODate(day) === selectedKey) ?? monthStart;
   const inMonth = selected.getMonth() === monthStart.getMonth();
   const day = inMonth ? selected : monthStart;
-  const conflict = dayHasConflict(state, day, now);
-  const coach = getCoachDayPlan(state, day, startOfDay(day));
-  const open = isOpenCalendarDay(state, day);
-  const blocks = open ? [] : compactBlocksForDay(state, day, now);
-  const monthLabel = monthStart.toLocaleDateString([], { month: "long", year: "numeric" });
+
+  function go(nextMonth: Date, dayKey: string, history: "push" | "replace" = "replace") {
+    const href = monthViewHref(nextMonth, dayKey);
+    if (history === "push") router.push(href);
+    else router.replace(href);
+  }
 
   return (
     <div className="space-y-4">
       <ScheduleRangeNav />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-lg">{monthLabel}</p>
+        <p className="text-lg">{monthLabel(monthStart)}</p>
         <div className="flex gap-2">
-          <button type="button" className="btn secondary" onClick={() => setCursor(addMonths(monthStart, -1))}>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => {
+              const previous = startOfMonth(addMonths(monthStart, -1));
+              go(previous, toISODate(previous), "push");
+            }}
+          >
             Previous
           </button>
           <button
             type="button"
             className="btn secondary"
-            onClick={() => {
-              const thisMonth = startOfMonth(new Date());
-              setCursor(thisMonth);
-              setSelectedKey(toISODate(new Date()));
-            }}
+            onClick={() => go(startOfMonth(now), todayKey, "push")}
           >
             Today
           </button>
-          <button type="button" className="btn secondary" onClick={() => setCursor(addMonths(monthStart, 1))}>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => {
+              const next = startOfMonth(addMonths(monthStart, 1));
+              go(next, toISODate(next), "push");
+            }}
+          >
             Next
           </button>
         </div>
       </div>
 
       <div className="month-weekdays">
-        {["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"].map((label) => (
+        {DAYS_MON_FIRST.map((label) => (
           <p key={label}>{label}</p>
         ))}
       </div>
@@ -80,17 +96,18 @@ export function MonthBoard() {
           const outside = cell.getMonth() !== monthStart.getMonth();
           const chips = outside ? [] : activityChipsForDay(state, cell).slice(0, 3);
           const extra = outside ? 0 : Math.max(0, activityChipsForDay(state, cell).length - 3);
+          const dot = getDayDotStatus(key, state, overlapDays.has(key));
           return (
             <button
               key={key}
               type="button"
-              className={`month-cell ${outside ? "out" : ""} ${key === todayKey ? "today" : ""} ${key === selectedKey ? "selected" : ""}`}
-              onClick={() => {
-                setSelectedKey(key);
-                if (outside) setCursor(startOfMonth(cell));
-              }}
+              className={`month-cell ${outside ? "out" : ""} ${key === todayKey ? "today" : ""} ${key === selectedKey ? "selected" : ""} ${key < todayKey ? "past" : ""}`}
+              onClick={() => go(startOfMonth(cell), key, outside ? "push" : "replace")}
             >
-              <p className="month-num">{cell.getDate()}</p>
+              <p className="month-num">
+                {cell.getDate()}
+                <span className={`week-dot month-dot ${dot}`} />
+              </p>
               <ul className="month-chips">
                 {chips.map((chip) => (
                   <li key={chip.id} className={`month-chip ${chip.tone}`}>
@@ -104,42 +121,7 @@ export function MonthBoard() {
         })}
       </section>
 
-      <article className={`card overflow-hidden ${conflict ? "day-alert" : ""}`}>
-        <div className={`day-card-head ${conflict ? "conflict" : ""}`}>
-          <p className="day-title">
-            {formatWeekdayLong(day.getDay())} {day.toLocaleDateString([], { month: "short", day: "numeric" })}
-          </p>
-          <p className="free-mins">{freeMinutesLabel(coach.freeMinutes)}</p>
-        </div>
-        {open ? (
-          <div className="open-day">
-            <p>No school or activities today.</p>
-            <p>Great day to get ahead on work.</p>
-          </div>
-        ) : (
-          <ul className="pb-3">
-            {blocks.map((block) => (
-              <li key={block.id} className="week-block">
-                <span className="week-time">
-                  {block.study
-                    ? `${timeLabel(block.startMin)} – ${timeLabel(block.endMin)}`
-                    : timeLabel(block.startMin)}
-                </span>
-                <span className={`bar ${block.tone}`} />
-                <div>
-                  <p className="week-name">{block.title}</p>
-                  <p className="week-detail">
-                    {block.study
-                      ? block.detail
-                      : (block.detail ??
-                        (block.tone === "free" ? hoursPhrase(block.minutes) : `until ${timeLabel(block.endMin)}`))}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </article>
+      <ScheduleDayDetail day={day} now={now} surface="month" />
     </div>
   );
 }

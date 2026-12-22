@@ -6,9 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "npx tsx scripts/verify-planning.ts && npx tsx scripts/verify-schedule.ts && npx tsx scripts/verify-voice.ts && npx tsx scripts/verify-type-icons.ts && npx tsx scripts/verify-travel.ts"
   },
   "dependencies": {
+    "@tabler/icons-react": "^3.55.0",
     "next": "^16.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

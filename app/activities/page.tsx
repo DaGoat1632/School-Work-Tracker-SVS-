@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { ActivityTypeNav } from "@/components/ActivityTypeNav";
 import { EventForm } from "@/components/EventForm";
+import { TypeIcon } from "@/components/TypeIcon";
 import { formatClock } from "@/lib/format";
 import { EVENT_CATEGORIES } from "@/lib/labels";
 import { useStore } from "@/lib/store";
-import { formatWeekdayLong } from "@/lib/time";
+import { DAYS_MON_FIRST, formatWeekdayLong, weekdayName } from "@/lib/time";
+import { activityTypeGlyph, glyphIcon } from "@/lib/typeIcons";
 
 export default function ActivitiesPage() {
   const { state, removeEvent } = useStore();
@@ -14,17 +16,7 @@ export default function ActivitiesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <Link href="/add/sports" className="btn secondary">
-          Add sports
-        </Link>
-        <Link href="/add/extracurricular" className="btn secondary">
-          Add club
-        </Link>
-        <Link href="/add/other" className="btn secondary">
-          Add class
-        </Link>
-      </div>
+      <ActivityTypeNav />
 
       {state.events.length === 0 && (
         <div className="card p-5 text-sm text-[var(--ink-soft)]">No activities yet.</div>
@@ -33,17 +25,31 @@ export default function ActivitiesPage() {
       {state.events.map((event) => (
         <article key={event.id} className="card p-4">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-sm">{event.title}</p>
-              <p className="mt-1 text-xs text-[var(--ink-soft)]">
-                {EVENT_CATEGORIES.find((item) => item.value === event.category)?.label} ·{" "}
-                {formatClock(event.startTime)} – {formatClock(event.endTime)}
-                {event.specificDate
-                  ? ` · ${event.specificDate}`
-                  : event.daysOfWeek.length
-                    ? ` · ${event.daysOfWeek.map((day) => formatWeekdayLong(day).slice(0, 3)).join(", ")}`
-                    : ""}
-              </p>
+            <div className="icon-row flex-1">
+              <TypeIcon
+                kind={activityTypeGlyph(event.title, event.category).kind}
+                icon={glyphIcon(activityTypeGlyph(event.title, event.category).glyph)}
+              />
+              <div className="min-w-0">
+                <p className="text-sm">{event.title}</p>
+                <p className="mt-1 text-xs text-[var(--ink-soft)]">
+                  {EVENT_CATEGORIES.find((item) => item.value === event.category)?.label} ·{" "}
+                  {formatClock(event.startTime)} – {formatClock(event.endTime)}
+                  {event.location ? ` · ${event.location}` : ""}
+                  {event.specificDate
+                    ? ` · ${String(event.specificDate).slice(0, 10)}`
+                    : event.daysOfWeek?.length
+                      ? ` · ${[...event.daysOfWeek]
+                          .sort(
+                            (a, b) =>
+                              DAYS_MON_FIRST.indexOf(weekdayName(a)) -
+                              DAYS_MON_FIRST.indexOf(weekdayName(b)),
+                          )
+                          .map((day) => formatWeekdayLong(day).slice(0, 3))
+                          .join(", ")}`
+                      : ""}
+                </p>
+              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
@@ -64,7 +70,7 @@ export default function ActivitiesPage() {
                 key={event.id}
                 event={event}
                 heading="Edit activity"
-                blurb="Change the title, time, days, or travel."
+                blurb="Change the title, time, days, location, or travel."
                 defaultCategory={event.category}
                 onCancel={() => setEditingId(null)}
                 onSaved={() => setEditingId(null)}
