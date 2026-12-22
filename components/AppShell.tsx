@@ -160,13 +160,11 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
               </Link>
             )}
             <div className="avatar" aria-hidden>
-              {hydrated ? initial : ""}
+              {initial}
             </div>
           </div>
         </header>
-        <div className="main">
-          {hydrated ? children : <p className="text-[var(--ink-soft)]">Loading…</p>}
-        </div>
+        <div className="main">{children}</div>
         {hydrated ? (
           <>
             <CompleteTaskPrompt />
