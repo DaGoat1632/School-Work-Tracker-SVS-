@@ -1,5 +1,5 @@
 import { formatClockRange } from "./format";
-import { dayFreeMinutes, hoursNice, tonightWindow, weekDays } from "./overview";
+import { dayFreeMinutes, FREE_TODAY_HEADING, hoursNice, tonightWindow, weekDays } from "./overview";
 import { detectAllTimeConflicts } from "./planning";
 import { remainingMinutes } from "./studySessions";
 import { scheduleForHome } from "./schedule";
@@ -79,7 +79,7 @@ export function buildVoiceContext(state: AppState, now = new Date()): VoiceConte
   return {
     name: state.preferences.studentName || "there",
     now: now.toISOString(),
-    tonight: `${tonight.hoursLabel} free ${tonight.rangeLabel}`,
+    tonight: `${FREE_TODAY_HEADING}, ${tonight.hoursLabel}. ${tonight.rangeLabels.join(". ")}`,
     weekFree: week.join("; "),
     tasks: state.tasks.map((task) => ({
       title: task.title,
@@ -128,7 +128,7 @@ export function voiceContextPrompt(context: VoiceContext, transcript: string): s
 
 Now: ${context.now}
 Student: ${context.name}
-Tonight: ${context.tonight}
+Free today: ${context.tonight}
 Free this week: ${context.weekFree}
 
 Tasks:
@@ -262,7 +262,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
     const tonight = tonightWindow(state, now);
     return {
       kind: "answer",
-      reply: `You have ${tonight.hoursLabel} free tonight, ${tonight.rangeLabel}.`,
+      reply: `${FREE_TODAY_HEADING}, ${tonight.hoursLabel}. ${tonight.rangeLabels.join(". ")}.`,
     };
   }
 

@@ -123,7 +123,11 @@ const free = interpretVoice("how much free time do I have this week", fixture, n
 assert("answers weekly free time", free.kind === "answer" && /this week/i.test(free.reply), free.kind === "answer" ? free.reply : free.kind);
 
 const tonight = interpretVoice("how much free time do I have tonight", fixture, now);
-assert("answers tonight free time", tonight.kind === "answer" && /tonight/i.test(tonight.reply));
+assert(
+  "answers tonight free time",
+  tonight.kind === "answer" && /You're free today/i.test(tonight.reply),
+  tonight.kind === "answer" ? tonight.reply : tonight.kind,
+);
 
 const leftWeek = interpretVoice("how many assignments do I have left this week", fixture, now);
 assert(

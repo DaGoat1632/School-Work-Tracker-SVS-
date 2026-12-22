@@ -1,4 +1,4 @@
-import { formatClock, formatDuration } from "./format";
+import { formatClock, formatDuration, FREE_TODAY_HEADING } from "./format";
 import { remainingMinutes } from "./studySessions";
 import {
   addDays,
@@ -538,7 +538,7 @@ export function describeWhen(slot: FreeSlot, now = new Date()): string {
     if (slot.startMin <= nowMin + 15 && nowMin < slot.endMin) {
       return `You have ${formatDuration(slot.minutes)} free right now (${range})`;
     }
-    if (evening) return `Tonight ${range} is free`;
+    if (evening) return `${FREE_TODAY_HEADING} ${range}`;
     if (slot.startMin < 12 * 60) return `This morning ${range} is free`;
     return `Today ${range} is free`;
   }
@@ -1734,7 +1734,7 @@ export function getTodayActionPlan(state: AppState, now = new Date()): FreeBlock
     slot,
     headline:
       evening.startMin >= 17 * 60
-        ? `Tonight ${clockRange(evening.startMin, coach.leftover?.endMin ?? Math.max(evening.endMin, 21 * 60))} is available`
+        ? `${FREE_TODAY_HEADING} ${clockRange(evening.startMin, coach.leftover?.endMin ?? Math.max(evening.endMin, 21 * 60))}`
         : describeWhen(slot, now),
     sizeLabel: `${formatDuration(coach.workMinutes)} planned work · ${formatDuration(coach.freeMinutes)} free`,
     uses,

@@ -314,9 +314,9 @@ textarea {
   color: var(--orange);
   font-size: 0.78rem;
   display: flex;
-  flex-wrap: wrap;
-  column-gap: 0.35em;
-  row-gap: 0.1em;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1em;
 }
 
 .home-split {
@@ -346,10 +346,10 @@ textarea {
 }
 
 .hero .kicker {
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  opacity: 0.85;
+  font-size: 0.95rem;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0.95;
 }
 
 .hero .window {
@@ -357,18 +357,13 @@ textarea {
   font-size: 1.85rem;
   line-height: 1.2;
   display: flex;
-  flex-wrap: wrap;
-  column-gap: 0.4em;
-  row-gap: 0.1em;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1em;
 }
 
 .window-range {
   white-space: nowrap;
-}
-
-.hero .window-range:not(:last-child)::after,
-.stat-card .range .window-range:not(:last-child)::after {
-  content: " or";
 }
 
 .hero-pill {
@@ -1304,13 +1299,6 @@ textarea {
 
   .workspace {
     margin-left: 0;
-  }
-}
-
-@media (max-width: 900px) {
-  .hero .window {
-    flex-direction: column;
-    align-items: flex-start;
   }
 }
 

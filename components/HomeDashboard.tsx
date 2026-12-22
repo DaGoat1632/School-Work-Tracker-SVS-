@@ -5,6 +5,7 @@ import { IconClock, IconFlame, IconGauge, IconListCheck } from "@tabler/icons-re
 import { ScheduleEventCard } from "@/components/DayColumn";
 import { TypeIcon } from "@/components/TypeIcon";
 import {
+  FREE_TODAY_HEADING,
   homeConflicts,
   homeLoad,
   studyStreak,
@@ -38,7 +39,7 @@ export function HomeDashboard() {
         <article className="card stat-card p-4">
           <p className="label icon-row">
             <TypeIcon kind="free" icon={IconClock} />
-            Free tonight
+            {FREE_TODAY_HEADING}
           </p>
           <p className="value">{tonight.hoursLabel}</p>
           <p className="range">
@@ -88,7 +89,7 @@ export function HomeDashboard() {
 
       <section className="hero">
         <div>
-          <p className="kicker">You are free between :</p>
+          <p className="kicker">{FREE_TODAY_HEADING}</p>
           <p className="window">
             {tonight.rangeLabels.map((range) => (
               <span key={range} className="window-range">

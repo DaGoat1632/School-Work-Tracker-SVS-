@@ -1,4 +1,4 @@
-import { formatClockRange, formatHoursMinutes, formatHoursShort } from "./format";
+import { formatClockRange, formatHoursMinutes, formatHoursShort, FREE_TODAY_HEADING } from "./format";
 import {
   calculateFreeTime,
   createTaskPlan,
@@ -10,6 +10,8 @@ import { isPastDue } from "./due";
 import { remainingMinutes } from "./studySessions";
 import { addDays, formatWeekdayLong, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
+
+export { FREE_TODAY_HEADING };
 
 export type CompactTone = "school" | "sport" | "club" | "free" | "risk" | "travel" | "homework";
 
@@ -165,7 +167,7 @@ export function tonightWindow(state: AppState, now = new Date()) {
   const rangeLabels = free.length
     ? free.map((span) => formatClockRange(span.startMin, span.endMin))
     : [formatClockRange(EVENING_START, EVENING_END)];
-  const rangeLabel = rangeLabels.join(" or ");
+  const rangeLabel = rangeLabels.join(". ");
   const upcoming = [...state.tasks]
     .filter(
       (task) =>
@@ -209,8 +211,8 @@ export function homeConflicts(state: AppState, now = new Date()) {
     .map(({ task, dueToday, freeBefore }) => ({
       id: task.id,
       text: dueToday
-        ? `${task.title} is due today — ${hoursNice(freeBefore)} free tonight. Use this window before the deadline.`
-        : `${task.title} is due ${dueDayWord(task.dueAt, now)} — only ${hoursNice(freeBefore)} free before then. Tonight is your best window.`,
+        ? `${task.title} is due today — ${hoursNice(freeBefore)} free today. Use this window before the deadline.`
+        : `${task.title} is due ${dueDayWord(task.dueAt, now)} — only ${hoursNice(freeBefore)} free before then. Today is your best window.`,
     }));
 }
 
