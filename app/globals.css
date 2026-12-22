@@ -636,6 +636,26 @@ textarea {
   color: var(--ink);
 }
 
+.field.invalid input,
+.hw-field.invalid input {
+  border-color: var(--conflict);
+  box-shadow: 0 0 0 2px rgba(226, 75, 74, 0.18);
+}
+
+.hw-field.invalid .hw-hours {
+  outline: 1px solid var(--conflict);
+  border-radius: 12px;
+}
+
+.due-error {
+  margin: 0;
+  color: var(--conflict);
+  font-size: 0.78rem;
+  line-height: 1.3;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .grid-form {
   display: grid;
   gap: 0.85rem;

@@ -19,6 +19,7 @@ import {
   timeChipId,
   type DateChipId,
 } from "@/lib/moveDue";
+import { PAST_DUE_INPUT_MESSAGE } from "@/lib/due";
 import { monthLabel, startOfMonth, toISODate } from "@/lib/time";
 
 const DATE_CHIPS: { id: DateChipId; label: string }[] = [
@@ -96,7 +97,7 @@ export function MoveDuePanel({
   }
 
   function save() {
-    if (!valid) return;
+    if (isDueInPast(date, hhmm, new Date())) return;
     onSave(combineDue(date, hhmm).toISOString());
   }
 
@@ -113,7 +114,7 @@ export function MoveDuePanel({
         Move due date
       </p>
 
-      <div className="hw-field">
+      <div className={`hw-field ${valid ? "" : "invalid"}`}>
         <span id={dateGroupId}>Date</span>
         <div className="hw-hours" role="radiogroup" aria-labelledby={dateGroupId}>
           {DATE_CHIPS.map((chip) => {
@@ -135,6 +136,7 @@ export function MoveDuePanel({
             );
           })}
         </div>
+        {!valid && <p className="due-error">{PAST_DUE_INPUT_MESSAGE}</p>}
       </div>
 
       {showCalendar && (
