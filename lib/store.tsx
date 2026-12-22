@@ -281,7 +281,7 @@ function loadState(): AppState {
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(EMPTY_STATE);
+  const [state, setState] = useState<AppState>(() => createSeedState());
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {

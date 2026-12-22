@@ -1,6 +1,8 @@
 import { DEFAULT_PREFERENCES } from "./types";
 import type { AppState, FixedEvent, Task } from "./types";
-import { combineDateAndTime, uid } from "./time";
+import { combineDateAndTime } from "./time";
+
+const SEED_CREATED_AT = "2026-09-01T16:00:00.000Z";
 
 export function dueOnSep25(time: string): string {
   return combineDateAndTime(new Date(2026, 8, 25), time).toISOString();
@@ -9,7 +11,7 @@ export function dueOnSep25(time: string): string {
 export function createSeedState(): AppState {
   const events: FixedEvent[] = [
     {
-      id: uid(),
+      id: "seed-school",
       title: "School",
       category: "school",
       startTime: "08:00",
@@ -20,7 +22,7 @@ export function createSeedState(): AppState {
       travelMinutesAfter: 0,
     },
     {
-      id: uid(),
+      id: "seed-soccer",
       title: "Soccer practice",
       category: "sports",
       startTime: "16:30",
@@ -31,7 +33,7 @@ export function createSeedState(): AppState {
       travelMinutesAfter: 0,
     },
     {
-      id: uid(),
+      id: "seed-robotics",
       title: "Robotics club",
       category: "club",
       startTime: "15:30",
@@ -43,10 +45,9 @@ export function createSeedState(): AppState {
     },
   ];
 
-  const now = new Date().toISOString();
   const tasks: Task[] = [
     {
-      id: uid(),
+      id: "seed-history",
       title: "History essay draft",
       className: "US History",
       type: "project",
@@ -57,10 +58,10 @@ export function createSeedState(): AppState {
       priority: "high",
       canSplit: true,
       completed: false,
-      createdAt: now,
+      createdAt: SEED_CREATED_AT,
     },
     {
-      id: uid(),
+      id: "seed-chemistry",
       title: "Chemistry quiz prep",
       className: "Chemistry",
       type: "quiz",
@@ -71,10 +72,10 @@ export function createSeedState(): AppState {
       priority: "high",
       canSplit: true,
       completed: false,
-      createdAt: now,
+      createdAt: SEED_CREATED_AT,
     },
     {
-      id: uid(),
+      id: "seed-spanish",
       title: "Spanish vocab quiz",
       className: "Spanish",
       type: "quiz",
@@ -85,7 +86,7 @@ export function createSeedState(): AppState {
       priority: "medium",
       canSplit: false,
       completed: false,
-      createdAt: now,
+      createdAt: SEED_CREATED_AT,
     },
   ];
 
