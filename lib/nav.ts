@@ -28,6 +28,7 @@ export function getActiveNav(pathname: string): NavItem | null {
     matchesPrefix(pathname, "/add/sports") ||
     matchesPrefix(pathname, "/add/extracurricular") ||
     matchesPrefix(pathname, "/add/other") ||
+    matchesPrefix(pathname, "/add/school") ||
     matchesPrefix(pathname, "/activities")
   ) {
     return navByHref("/activities");

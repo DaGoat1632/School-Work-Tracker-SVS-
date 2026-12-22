@@ -57,7 +57,7 @@ function pageCopy(pathname: string, name: string, search: URLSearchParams) {
     return { title: "Homework", subtitle: "Urgent work first. Everything else can wait." };
   }
   if (pathname.startsWith("/activities")) {
-    return { title: "Activities", subtitle: "Sports, clubs, and repeating blocks." };
+    return { title: "Activities", subtitle: "School, sports, clubs, and repeating blocks." };
   }
   if (pathname.startsWith("/reminders")) {
     return { title: "Reminders", subtitle: "Only what still needs a look." };
@@ -145,7 +145,8 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             {pathname.startsWith("/add/sports") ||
             pathname.startsWith("/add/extracurricular") ||
-            pathname.startsWith("/add/other") ? (
+            pathname.startsWith("/add/other") ||
+            pathname.startsWith("/add/school") ? (
               <Link href="/add/work" className="btn work">
                 + Add task
               </Link>

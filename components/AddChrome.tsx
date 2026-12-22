@@ -19,6 +19,9 @@ export function AddChrome({
         <Link href="/add/work" className="btn work">
           + Add work
         </Link>
+        <Link href="/add/school" className="btn secondary">
+          + School
+        </Link>
         <Link href="/add/extracurricular" className="btn secondary">
           + Extracurricular
         </Link>

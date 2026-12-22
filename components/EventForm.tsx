@@ -15,6 +15,10 @@ export function EventForm({
   defaultCategory = "sports",
   lockedCategory,
   titlePlaceholder = "Soccer, robotics, shift, family dinner...",
+  defaultTitle = "",
+  defaultStartTime = "16:30",
+  defaultEndTime = "18:00",
+  defaultDaysOfWeek = [2, 4],
   event,
   onCancel,
   onSaved,
@@ -24,6 +28,10 @@ export function EventForm({
   defaultCategory?: EventCategory;
   lockedCategory?: EventCategory;
   titlePlaceholder?: string;
+  defaultTitle?: string;
+  defaultStartTime?: string;
+  defaultEndTime?: string;
+  defaultDaysOfWeek?: number[];
   event?: FixedEvent;
   onCancel?: () => void;
   onSaved?: () => void;
@@ -31,14 +39,14 @@ export function EventForm({
   const { addEvent, updateEvent, state } = useStore();
   const router = useRouter();
   const editing = Boolean(event);
-  const [title, setTitle] = useState(event?.title ?? "");
+  const [title, setTitle] = useState(event?.title ?? defaultTitle);
   const [category, setCategory] = useState<EventCategory>(
     event?.category ?? lockedCategory ?? defaultCategory,
   );
-  const [startTime, setStartTime] = useState(event?.startTime ?? "16:30");
-  const [endTime, setEndTime] = useState(event?.endTime ?? "18:00");
+  const [startTime, setStartTime] = useState(event?.startTime ?? defaultStartTime);
+  const [endTime, setEndTime] = useState(event?.endTime ?? defaultEndTime);
   const [daysOfWeek, setDaysOfWeek] = useState<number[]>(
-    event?.daysOfWeek?.length ? event.daysOfWeek : [2, 4],
+    event?.daysOfWeek?.length ? event.daysOfWeek : defaultDaysOfWeek,
   );
   const [specificDate, setSpecificDate] = useState((event?.specificDate ?? "").slice(0, 10));
   const [location, setLocation] = useState(event?.location ?? "");
