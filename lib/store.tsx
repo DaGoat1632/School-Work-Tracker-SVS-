@@ -219,6 +219,13 @@ function fitSavedStudyPlans(state: AppState): AppState {
   };
 }
 
+function withSchoolHours(state: AppState): AppState {
+  if (state.events.some((event) => event.category === "school")) return state;
+  const school = createSeedState().events.find((event) => event.category === "school");
+  if (!school) return state;
+  return { ...state, events: [school, ...state.events] };
+}
+
 function loadState(): AppState {
   const seed = createSeedState();
   if (typeof window === "undefined") return seed;
@@ -257,10 +264,12 @@ function loadState(): AppState {
               : "medium"),
       })),
     };
-    const next = fitSavedStudyPlans(
-      dropInvalidStudySessions(
-        migrateStaleUnscheduledPlans(
-          withoutDroppedDemoTasks(merged.planReady ? runPlan(merged) : merged),
+    const next = withSchoolHours(
+      fitSavedStudyPlans(
+        dropInvalidStudySessions(
+          migrateStaleUnscheduledPlans(
+            withoutDroppedDemoTasks(merged.planReady ? runPlan(merged) : merged),
+          ),
         ),
       ),
     );
