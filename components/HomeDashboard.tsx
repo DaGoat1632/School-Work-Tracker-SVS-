@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { IconClock, IconFlame, IconGauge, IconListCheck } from "@tabler/icons-react";
-import { TodayScheduleRows } from "@/components/TodayScheduleRows";
+import { ScheduleEventCard } from "@/components/DayColumn";
 import { TypeIcon } from "@/components/TypeIcon";
 import {
   homeConflicts,
@@ -146,7 +146,15 @@ export function HomeDashboard() {
           {today.rows.length === 0 ? (
             <p className="text-sm text-[var(--ink-soft)]">Add your activities to see today&apos;s schedule</p>
           ) : (
-            <TodayScheduleRows rows={today.rows} conflictIds={conflictIds} />
+            <div className="today-stack">
+              {today.rows.map((row) => (
+                <ScheduleEventCard
+                  key={row.id}
+                  row={row}
+                  conflict={conflictIds.has(row.sessionId ?? row.activityId ?? row.id)}
+                />
+              ))}
+            </div>
           )}
         </article>
       </section>
