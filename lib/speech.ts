@@ -98,7 +98,7 @@ async function playPcmStream(response: Response, ac: AbortController): Promise<S
       const pcm = joined.slice(0, even);
       const floats = int16ToFloat32(pcm);
       const buf = audioCtx.createBuffer(1, floats.length, PCM_SAMPLE_RATE);
-      buf.copyToChannel(floats, 0);
+      buf.getChannelData(0).set(floats);
       const src = audioCtx.createBufferSource();
       src.buffer = buf;
       src.connect(gain);
