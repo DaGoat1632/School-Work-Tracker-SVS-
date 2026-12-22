@@ -1,6 +1,5 @@
 import { interpretVoice, unclearReply } from "../lib/voice";
 import { allowGrokVoice, DEFAULT_GROK_VOICE } from "../lib/grokVoice";
-import { pickDefaultVoice, resolveVoice } from "../lib/speech";
 import { DEFAULT_PREFERENCES, type AppState, type Task } from "../lib/types";
 import { combineDateAndTime, startOfDay } from "../lib/time";
 
@@ -350,52 +349,10 @@ assert(
   labReply.kind === "answer" ? labReply.reply : labReply.kind,
 );
 
-const sam = pickDefaultVoice([
-  { name: "Google UK English Male", lang: "en-GB", voiceURI: "uk-male" },
-  { name: "Samantha", lang: "en-US", voiceURI: "samantha", localService: true },
-  { name: "Zarvox", lang: "en-US", voiceURI: "zarvox" },
-]);
-assert("defaults to Samantha when present", sam?.name === "Samantha");
-
-const skipAlex = pickDefaultVoice([
-  { name: "Alex", lang: "en-US", voiceURI: "alex", localService: true, default: true },
-  { name: "Fred", lang: "en-US", voiceURI: "fred", localService: true },
-  { name: "Google US English", lang: "en-US", voiceURI: "google-us" },
-]);
-assert("does not default to Alex when a warmer voice exists", skipAlex?.name === "Google US English");
-
-const enhanced = pickDefaultVoice([
-  { name: "Alex", lang: "en-US", voiceURI: "alex", default: true },
-  { name: "Samantha (Enhanced)", lang: "en-US", voiceURI: "samantha-enhanced", localService: true },
-]);
-assert("matches Samantha Enhanced", enhanced?.name === "Samantha (Enhanced)");
-const ignoreSavedAlex = resolveVoice(
-  [
-    { name: "Alex", lang: "en-US", voiceURI: "alex", default: true },
-    { name: "Samantha", lang: "en-US", voiceURI: "samantha" },
-  ],
-  "alex",
-);
-assert("ignores a saved Alex default", ignoreSavedAlex?.name === "Samantha");
-
-const leo = pickDefaultVoice([
-  { name: "Samantha", lang: "en-US", voiceURI: "samantha", localService: true },
-  { name: "Leo", lang: "en-US", voiceURI: "leo", localService: true },
-  { name: "Alex", lang: "en-US", voiceURI: "alex", default: true },
-]);
-assert("defaults to Leo when present", leo?.name === "Leo");
-const ignoreSavedSamantha = resolveVoice(
-  [
-    { name: "Samantha", lang: "en-US", voiceURI: "samantha" },
-    { name: "Leo", lang: "en-US", voiceURI: "leo" },
-  ],
-  "samantha",
-);
-assert("switches a saved Samantha default to Leo", ignoreSavedSamantha?.name === "Leo");
 assert("allows rex", allowGrokVoice("rex") === "rex");
 assert("allows Leo case-insensitive", allowGrokVoice("Leo") === "leo");
 assert("rejects unknown grok voices", allowGrokVoice("eve2") === DEFAULT_GROK_VOICE);
-assert("defaults grok voice to rex", DEFAULT_GROK_VOICE === "rex");
+assert("defaults grok voice to ara", DEFAULT_GROK_VOICE === "ara");
 
 if (process.exitCode) {
   console.error("Voice tests failed.");

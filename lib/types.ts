@@ -168,5 +168,5 @@ export const DEFAULT_PREFERENCES: Preferences = {
   voiceURI: "",
   voiceRate: 1,
   voiceMuted: false,
-  grokVoice: "rex",
+  grokVoice: "ara",
 };
