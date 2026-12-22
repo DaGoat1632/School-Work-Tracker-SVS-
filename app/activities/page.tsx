@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { EventForm } from "@/components/EventForm";
 import { formatClock } from "@/lib/format";
 import { EVENT_CATEGORIES } from "@/lib/labels";
 import { useStore } from "@/lib/store";
@@ -8,6 +10,7 @@ import { formatWeekdayLong } from "@/lib/time";
 
 export default function ActivitiesPage() {
   const { state, removeEvent } = useStore();
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   return (
     <div className="space-y-4">
@@ -42,10 +45,32 @@ export default function ActivitiesPage() {
                     : ""}
               </p>
             </div>
-            <button className="btn ghost" type="button" onClick={() => removeEvent(event.id)}>
-              Remove
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                className="hw-edit-btn"
+                type="button"
+                onClick={() => setEditingId(editingId === event.id ? null : event.id)}
+              >
+                {editingId === event.id ? "Close" : "Edit"}
+              </button>
+              <button className="btn ghost" type="button" onClick={() => removeEvent(event.id)}>
+                Remove
+              </button>
+            </div>
           </div>
+          {editingId === event.id ? (
+            <div className="mt-4">
+              <EventForm
+                key={event.id}
+                event={event}
+                heading="Edit activity"
+                blurb="Change the title, time, days, or travel."
+                defaultCategory={event.category}
+                onCancel={() => setEditingId(null)}
+                onSaved={() => setEditingId(null)}
+              />
+            </div>
+          ) : null}
         </article>
       ))}
     </div>

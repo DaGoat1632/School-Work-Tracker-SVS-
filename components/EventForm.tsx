@@ -15,29 +15,43 @@ export function EventForm({
   defaultCategory = "sports",
   lockedCategory,
   titlePlaceholder = "Soccer, robotics, shift, family dinner...",
+  event,
+  onCancel,
+  onSaved,
 }: {
   heading?: string;
   blurb?: string;
   defaultCategory?: EventCategory;
   lockedCategory?: EventCategory;
   titlePlaceholder?: string;
+  event?: FixedEvent;
+  onCancel?: () => void;
+  onSaved?: () => void;
 }) {
-  const { addEvent, state } = useStore();
-  const [title, setTitle] = useState("");
+  const { addEvent, updateEvent, state } = useStore();
+  const editing = Boolean(event);
+  const [title, setTitle] = useState(event?.title ?? "");
   const [category, setCategory] = useState<EventCategory>(
-    lockedCategory ?? defaultCategory,
+    event?.category ?? lockedCategory ?? defaultCategory,
   );
-  const [startTime, setStartTime] = useState("16:30");
-  const [endTime, setEndTime] = useState("18:00");
-  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([2, 4]);
-  const [specificDate, setSpecificDate] = useState("");
-  const [travelMinutesBefore, setTravelMinutesBefore] = useState(15);
-  const [travelMinutesAfter, setTravelMinutesAfter] = useState(15);
+  const [startTime, setStartTime] = useState(event?.startTime ?? "16:30");
+  const [endTime, setEndTime] = useState(event?.endTime ?? "18:00");
+  const [daysOfWeek, setDaysOfWeek] = useState<number[]>(
+    event?.daysOfWeek?.length ? event.daysOfWeek : [2, 4],
+  );
+  const [specificDate, setSpecificDate] = useState(event?.specificDate ?? "");
+  const [travelMinutesBefore, setTravelMinutesBefore] = useState(
+    event?.travelMinutesBefore ?? 15,
+  );
+  const [travelMinutesAfter, setTravelMinutesAfter] = useState(
+    event?.travelMinutesAfter ?? 15,
+  );
   const [saved, setSaved] = useState(false);
   const [conflictOpen, setConflictOpen] = useState(false);
 
-  const draft: Omit<FixedEvent, "id"> = useMemo(
+  const draft: Omit<FixedEvent, "id"> & { id?: string } = useMemo(
     () => ({
+      id: event?.id,
       title: title.trim() || "New activity",
       category: lockedCategory ?? category,
       startTime,
@@ -57,6 +71,7 @@ export function EventForm({
       daysOfWeek,
       travelMinutesBefore,
       travelMinutesAfter,
+      event?.id,
     ],
   );
 
@@ -82,10 +97,18 @@ export function EventForm({
   }
 
   function save() {
-    addEvent(draft);
+    const { id: _id, ...fields } = draft;
+    if (event) {
+      updateEvent(event.id, fields);
+      setConflictOpen(false);
+      onSaved?.();
+      return;
+    }
+    addEvent(fields);
     setTitle("");
     setSaved(true);
     setConflictOpen(false);
+    onSaved?.();
   }
 
   function onSubmit(event: FormEvent) {
@@ -240,9 +263,14 @@ export function EventForm({
       )}
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button className="btn" type="submit">
-          Save
+          {editing ? "Save changes" : "Save"}
         </button>
-        {saved && (
+        {editing && onCancel ? (
+          <button type="button" className="btn secondary" onClick={onCancel}>
+            Cancel
+          </button>
+        ) : null}
+        {saved && !editing && (
           <p className="text-sm" style={{ color: "var(--ok)" }}>
             Saved. Keep adding, then generate your plan.
           </p>
