@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { MoveDuePanel } from "@/components/MoveDuePanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
 import { TypeIcon } from "@/components/TypeIcon";
 import { hoursNeededLabel, isPastDue, pastDueDateLabel } from "@/lib/due";
@@ -12,7 +13,7 @@ import { createTaskPlan } from "@/lib/planning";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
-import { addDays, combineDateAndTime, formatDue, startOfDay } from "@/lib/time";
+import { formatDue } from "@/lib/time";
 import type { Difficulty, StudySession, Task, TaskPriority } from "@/lib/types";
 import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
@@ -205,7 +206,6 @@ function TaskCard({
   editing,
   leaving,
   movingDue,
-  pickingDate,
   onToggle,
   onPlan,
   onViewPlan,
@@ -214,7 +214,7 @@ function TaskCard({
   onSave,
   onAskRemove,
   onMoveDue,
-  onTogglePickDate,
+  onCancelMove,
   onPickDue,
   onTurnedIn,
 }: {
@@ -224,7 +224,6 @@ function TaskCard({
   editing: boolean;
   leaving: boolean;
   movingDue: boolean;
-  pickingDate: boolean;
   onToggle: () => void;
   onPlan: () => void;
   onViewPlan: () => void;
@@ -233,7 +232,7 @@ function TaskCard({
   onSave: (patch: Partial<Task>) => void;
   onAskRemove: () => void;
   onMoveDue: () => void;
-  onTogglePickDate: () => void;
+  onCancelMove: () => void;
   onPickDue: (iso: string) => void;
   onTurnedIn: () => void;
 }) {
@@ -248,9 +247,6 @@ function TaskCard({
   const hasPlan = Boolean(task.aiPlan?.plan?.length);
   const stale = isPlanStale(task.aiPlan);
   const urgent = badge === "Urgent" && !task.completed && !pastDue;
-  const todayDue = combineDateAndTime(startOfDay(now), "23:59");
-  const tomorrowDue = combineDateAndTime(addDays(startOfDay(now), 1), "08:00");
-  const todayDueOk = todayDue.getTime() > now.getTime();
 
   return (
     <article
@@ -338,39 +334,7 @@ function TaskCard({
         <TaskEditForm task={task} onCancel={onCancelEdit} onSave={onSave} />
       )}
       {movingDue && pastDue && (
-        <div className="hw-edit-form">
-          <p className="hw-field">
-            <span>New due date</span>
-          </p>
-          <div className="hw-hours">
-            {todayDueOk && (
-              <button type="button" className="hw-hour" onClick={() => onPickDue(todayDue.toISOString())}>
-                Today 11:59 PM
-              </button>
-            )}
-            <button type="button" className="hw-hour" onClick={() => onPickDue(tomorrowDue.toISOString())}>
-              Tomorrow 8:00 AM
-            </button>
-            <button type="button" className={`hw-hour ${pickingDate ? "on" : ""}`} onClick={onTogglePickDate}>
-              Pick a date
-            </button>
-          </div>
-          {pickingDate && (
-            <label className="hw-field">
-              <span>Pick a date</span>
-              <input
-                type="datetime-local"
-                min={toDateTimeLocal(now.toISOString())}
-                onChange={(event) => {
-                  if (!event.target.value) return;
-                  const next = new Date(event.target.value);
-                  if (next.getTime() <= now.getTime()) return;
-                  onPickDue(next.toISOString());
-                }}
-              />
-            </label>
-          )}
-        </div>
+        <MoveDuePanel now={now} onCancel={onCancelMove} onSave={onPickDue} />
       )}
     </article>
   );
@@ -395,7 +359,6 @@ export default function HomeworkPage() {
   const [turnedInItem, setTurnedInItem] = useState<Task | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [movingDueId, setMovingDueId] = useState<string | null>(null);
-  const [pickingDate, setPickingDate] = useState(false);
 
   const openTasks = [...state.tasks].filter((task) => !task.completed);
   const pastDue = openTasks.filter((task) => isPastDue(task.dueAt, now));
@@ -454,7 +417,6 @@ export default function HomeworkPage() {
         editing={editingId === task.id}
         leaving={leavingId === task.id}
         movingDue={movingDueId === task.id}
-        pickingDate={movingDueId === task.id && pickingDate}
         onToggle={() => {
           if (task.completed) {
             updateTask(task.id, {
@@ -482,13 +444,11 @@ export default function HomeworkPage() {
         onAskRemove={() => setRemoveTaskItem(task)}
         onMoveDue={() => {
           setMovingDueId((current) => (current === task.id ? null : task.id));
-          setPickingDate(false);
         }}
-        onTogglePickDate={() => setPickingDate((current) => !current)}
+        onCancelMove={() => setMovingDueId(null)}
         onPickDue={(iso) => {
           updateTask(task.id, { dueAt: iso });
           setMovingDueId(null);
-          setPickingDate(false);
           void planIt({ ...task, dueAt: iso });
         }}
         onTurnedIn={() => setTurnedInItem(task)}

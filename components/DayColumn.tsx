@@ -1,7 +1,7 @@
 "use client";
 
 import { TypeIcon } from "@/components/TypeIcon";
-import { formatClock, formatClockRange, formatDuration, toTimeInput } from "@/lib/format";
+import { formatClockRange, formatDuration } from "@/lib/format";
 import { TASK_TYPES } from "@/lib/labels";
 import { freeMinutesLabel } from "@/lib/overview";
 import { listDayOverlaps, scheduleForWeekPanel, type DayScheduleRow } from "@/lib/schedule";
@@ -46,11 +46,7 @@ export function ScheduleEventCard({
               : "Activity";
   const minutes = row.start != null && row.end != null ? Math.max(0, row.end - row.start) : 0;
   const time =
-    row.start != null && row.end != null
-      ? row.kind === "activity"
-        ? formatClock(toTimeInput(row.start))
-        : formatClockRange(row.start, row.end)
-      : "";
+    row.start != null && row.end != null ? formatClockRange(row.start, row.end) : "";
   const title =
     row.kind === "study" ? (task?.title ?? row.title.replace(/^Study:\s*/, "")) : row.title;
   const done = Boolean(row.completed);

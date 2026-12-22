@@ -10,7 +10,8 @@ import { dropInvalidStudySessions, hoursNeededLabel, isPastDue } from "../lib/du
 import { getActiveNav } from "../lib/nav";
 import { assertPlanBeforeDue, buildLocalStudyPlan, windowsForTask } from "../lib/placeStudyPlan";
 import { planHoursForTask } from "../lib/requestStudyPlan";
-import { eventsOnDay, homeworkConflictForDay } from "../lib/overview";
+import { eventsOnDay, homeworkConflictForDay, tonightWindow, weekStudyWindows } from "../lib/overview";
+import { createSeedState } from "../lib/seed";
 import { findConflicts, generatePlanningNotifications } from "../lib/planning";
 import {
   carrySessionProgress,
@@ -759,6 +760,27 @@ assert(
   "changing due date clears sessions after the new date",
   !afterMove.studySessions.some((session) => session.id === "spanish-oct31") &&
     afterMove.studySessions.some((session) => session.id === "spanish-done"),
+);
+
+const tuesdayHome = new Date(2026, 11, 22, 12, 0, 0);
+const seed = createSeedState();
+const tonight = tonightWindow(seed, tuesdayHome);
+const scheduleFree = buildDaySchedule(toISODate(tuesdayHome), seed)
+  .rows.filter((row) => row.kind === "free")
+  .reduce((sum, row) => sum + Math.max(0, (row.end ?? 0) - (row.start ?? 0)), 0);
+assert("home free minutes match today's free rows", tonight.minutes === scheduleFree, `${tonight.minutes} vs ${scheduleFree}`);
+assert("home free includes 3:10–4:15", tonight.rangeLabel.includes("3:10 PM") && tonight.rangeLabel.includes("4:15 PM"), tonight.rangeLabel);
+assert("home free is not snapped to 3:30–4:00", !tonight.rangeLabel.includes("3:30 PM") && !tonight.rangeLabel.includes("4:00 PM"), tonight.rangeLabel);
+assert("home free is 4h 35m", tonight.hoursLabel === "4h 35m" && tonight.minutes === 275, `${tonight.hoursLabel} ${tonight.minutes}`);
+assert("banner skips past-due work", tonight.heroLine.includes("History essay draft") && tonight.heroLine.includes("in 7 days"), tonight.heroLine);
+assert("banner does not suggest chemistry", !/chemistry/i.test(tonight.heroLine), tonight.heroLine);
+const eveningChip = weekStudyWindows(seed, viewedWeekMonday(undefined, tuesdayHome)).find((item) =>
+  item.label.startsWith("Tuesday"),
+);
+assert(
+  "Tuesday evening free starts after soccer ends",
+  Boolean(eveningChip && /3\.5h free|3h 30m free/.test(eveningChip.label)),
+  eveningChip?.label ?? "missing",
 );
 
 void (async () => {

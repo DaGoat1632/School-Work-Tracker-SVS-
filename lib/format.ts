@@ -28,6 +28,16 @@ export function formatDuration(minutes: number): string {
   return `${hours}h ${rest}m`;
 }
 
+/** "4h 35m" — never a decimal like 4.5h. */
+export function formatHoursMinutes(minutes: number): string {
+  const mins = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(mins / 60);
+  const rest = mins % 60;
+  if (hours === 0) return `${rest}m`;
+  if (rest === 0) return `${hours}h`;
+  return `${hours}h ${rest}m`;
+}
+
 export function formatHoursShort(minutes: number): string {
   if (minutes < 45) return `${Math.max(0, Math.round(minutes))}m`;
   const hours = Math.round((minutes / 60) * 10) / 10;

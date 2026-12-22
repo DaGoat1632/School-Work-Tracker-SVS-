@@ -1,6 +1,6 @@
 import { DEFAULT_PREFERENCES } from "./types";
 import type { AppState, FixedEvent, Task } from "./types";
-import { combineDateAndTime } from "./time";
+import { addDays, combineDateAndTime, startOfDay } from "./time";
 
 const SEED_CREATED_AT = "2026-09-01T16:00:00.000Z";
 
@@ -26,7 +26,7 @@ export function createSeedState(): AppState {
       title: "Soccer practice",
       category: "sports",
       startTime: "16:30",
-      endTime: "18:00",
+      endTime: "18:30",
       daysOfWeek: [2, 4],
       location: "City Park Soccer Fields",
       travelMinutesBefore: 15,
@@ -51,7 +51,7 @@ export function createSeedState(): AppState {
       title: "History essay draft",
       className: "US History",
       type: "project",
-      dueAt: dueOnSep25("23:59"),
+      dueAt: combineDateAndTime(addDays(startOfDay(new Date(2026, 11, 22)), 7), "23:59").toISOString(),
       estimatedMinutes: 240,
       remainingMinutes: 240,
       difficulty: "hard",
