@@ -1,5 +1,5 @@
 export const DEFAULT_VOICE_RATE = 1;
-export const DEFAULT_VOICE_PITCH = 1.1;
+export const DEFAULT_VOICE_PITCH = 1.15;
 export const VOICE_RATE_MIN = 0.7;
 export const VOICE_RATE_MAX = 1.4;
 export const VOICE_PREVIEW_LINE = "You've got your lab report due tonight. Want to start it at 6?";
@@ -22,6 +22,12 @@ export const PREFERRED_VOICE_NAMES = [
   "Samantha Compact",
 ];
 
+const NOVELTY_VOICE =
+  /\b(zarvox|albert|bad news|good news|bells|boing|bubbles|cellos|deranged|fred|hysterical|junior|kathy|pipe organ|trinoids|whisper|ralph|bruce|jester|superstar|bahh|wobble)\b/i;
+const WARM_VOICE =
+  /\b(samantha|karen|moira|tessa|fiona|victoria|allison|ava|susan|nicky|zira|aria|jenny|sara|sonia|female)\b/i;
+const COLD_DEFAULT = /^(alex|fred)\b/i;
+
 export type SpeechVoiceLike = {
   name: string;
   lang: string;
@@ -34,6 +40,12 @@ export type SpeakOptions = {
   voiceURI?: string;
   rate?: number;
   pitch?: number;
+  voiceName?: string;
+};
+
+export type SpeakResult = {
+  ok: boolean;
+  voiceName: string;
 };
 
 let heldUtterance: SpeechSynthesisUtterance | null = null;
@@ -55,29 +67,47 @@ export function englishVoices<T extends SpeechVoiceLike>(voices: T[]): T[] {
   return voices.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
 }
 
+export function isNoveltyVoice(name: string): boolean {
+  return NOVELTY_VOICE.test(name);
+}
+
+function nameMatches(voiceName: string, wanted: string): boolean {
+  const left = voiceName.toLowerCase();
+  const right = wanted.toLowerCase();
+  return left === right || left.startsWith(right) || left.includes(right);
+}
+
 export function pickDefaultVoice<T extends SpeechVoiceLike>(voices: T[]): T | null {
   const english = englishVoices(voices);
   const pool = english.length ? english : voices;
   if (!pool.length) return null;
+  const usable = pool.filter((voice) => !isNoveltyVoice(voice.name));
+  const source = usable.length ? usable : pool;
   for (const name of PREFERRED_VOICE_NAMES) {
-    const hit = pool.find((voice) => voice.name === name || voice.name.startsWith(name));
+    const hit = source.find((voice) => nameMatches(voice.name, name));
     if (hit) return hit;
   }
-  const localUs = pool.find(
-    (voice) => voice.lang.toLowerCase().startsWith("en-us") && voice.localService !== false,
+  const warm = source.find((voice) => WARM_VOICE.test(voice.name));
+  if (warm) return warm;
+  const localUs = source.find(
+    (voice) =>
+      voice.lang.toLowerCase().startsWith("en-us") &&
+      voice.localService !== false &&
+      !COLD_DEFAULT.test(voice.name),
   );
   if (localUs) return localUs;
   return (
-    pool.find((voice) => voice.lang.toLowerCase().startsWith("en-us")) ??
-    pool.find((voice) => voice.default) ??
-    pool[0]
+    source.find((voice) => voice.lang.toLowerCase().startsWith("en-us") && !COLD_DEFAULT.test(voice.name)) ??
+    source.find((voice) => !COLD_DEFAULT.test(voice.name)) ??
+    source.find((voice) => voice.default) ??
+    source[0]
   );
 }
 
 export function resolveVoice<T extends SpeechVoiceLike>(voices: T[], voiceURI?: string): T | null {
   if (voiceURI) {
     const saved = voices.find((voice) => voice.voiceURI === voiceURI);
-    if (saved) return saved;
+    if (saved && !COLD_DEFAULT.test(saved.name) && !isNoveltyVoice(saved.name)) return saved;
   }
   return pickDefaultVoice(voices);
 }
@@ -85,6 +115,24 @@ export function resolveVoice<T extends SpeechVoiceLike>(voices: T[], voiceURI?: 
 export function listEnglishVoices(): SpeechSynthesisVoice[] {
   if (!canSpeak() || !window.speechSynthesis) return [];
   return englishVoices(window.speechSynthesis.getVoices());
+}
+
+export function waitForVoices(timeoutMs = 2000): Promise<SpeechSynthesisVoice[]> {
+  if (!canSpeak() || !window.speechSynthesis) return Promise.resolve([]);
+  const synth = window.speechSynthesis;
+  const current = synth.getVoices();
+  if (current.length) return Promise.resolve(current);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      synth.removeEventListener("voiceschanged", finish);
+      resolve(synth.getVoices());
+    };
+    synth.addEventListener("voiceschanged", finish);
+    window.setTimeout(finish, timeoutMs);
+  });
 }
 
 export function unlockAudio() {
@@ -117,30 +165,26 @@ export function stopSpeaking() {
   heldUtterance = null;
 }
 
-function speakBrowser(text: string, options: SpeakOptions): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (!canSpeak() || !window.speechSynthesis) {
-      resolve(false);
-      return;
-    }
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "en-US";
-    utter.volume = 1;
-    utter.rate = clampVoiceRate(options.rate ?? DEFAULT_VOICE_RATE);
-    utter.pitch = options.pitch ?? DEFAULT_VOICE_PITCH;
-    const voice = resolveVoice(synth.getVoices(), options.voiceURI);
-    if (voice) {
-      utter.voice = voice;
-      if (voice.lang) utter.lang = voice.lang;
-    }
+async function speakBrowser(text: string, options: SpeakOptions): Promise<SpeakResult> {
+  if (!canSpeak() || !window.speechSynthesis) return { ok: false, voiceName: "" };
+  const synth = window.speechSynthesis;
+  const voices = await waitForVoices();
+  const voice = resolveVoice(voices, options.voiceURI);
+  synth.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = voice?.lang || "en-US";
+  utter.volume = 1;
+  utter.rate = clampVoiceRate(options.rate ?? DEFAULT_VOICE_RATE);
+  utter.pitch = options.pitch ?? DEFAULT_VOICE_PITCH;
+  if (voice) utter.voice = voice;
+  const voiceName = voice?.name ?? "";
+  return await new Promise((resolve) => {
     let settled = false;
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
       if (heldUtterance === utter) heldUtterance = null;
-      resolve(ok);
+      resolve({ ok, voiceName });
     };
     utter.onend = () => finish(true);
     utter.onerror = () => finish(false);
@@ -149,29 +193,32 @@ function speakBrowser(text: string, options: SpeakOptions): Promise<boolean> {
       if (synth.paused) synth.resume();
       synth.speak(utter);
       if (synth.paused) synth.resume();
-    }, 60);
+    }, 80);
     window.setTimeout(() => {
       if (settled) return;
       if (!synth.speaking && !synth.pending) finish(false);
-    }, 800);
+    }, 1500);
   });
 }
 
-async function playServerSpeech(text: string, ac: AbortController): Promise<boolean> {
+async function playServerSpeech(text: string, ac: AbortController, options: SpeakOptions): Promise<SpeakResult> {
   const response = await fetch("/api/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({
+      text,
+      voice: options.voiceName || "Samantha",
+    }),
     signal: ac.signal,
   });
-  if (!response.ok) return false;
+  if (!response.ok) return { ok: false, voiceName: "" };
   const bytes = await response.arrayBuffer();
-  if (speakAbort !== ac || ac.signal.aborted) return false;
+  if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
   if (audioCtx) {
     if (audioCtx.state === "suspended") await audioCtx.resume();
-    if (speakAbort !== ac || ac.signal.aborted) return false;
+    if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
     const decoded = await audioCtx.decodeAudioData(bytes.slice(0));
-    if (speakAbort !== ac || ac.signal.aborted) return false;
+    if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
     return await new Promise((resolve) => {
       const source = audioCtx!.createBufferSource();
       source.buffer = decoded;
@@ -179,7 +226,7 @@ async function playServerSpeech(text: string, ac: AbortController): Promise<bool
       heldSource = source;
       source.onended = () => {
         if (heldSource === source) heldSource = null;
-        resolve(true);
+        resolve({ ok: true, voiceName: options.voiceName || "Samantha" });
       };
       source.start();
     });
@@ -188,23 +235,28 @@ async function playServerSpeech(text: string, ac: AbortController): Promise<bool
   heldAudio = new Audio(url);
   heldAudio.volume = 1;
   await heldAudio.play();
-  return true;
+  return { ok: true, voiceName: options.voiceName || "Samantha" };
 }
 
-export async function speakText(text: string, options: SpeakOptions = {}): Promise<boolean> {
+export async function speakText(text: string, options: SpeakOptions = {}): Promise<SpeakResult> {
   const spoken = text.trim();
-  if (!spoken) return false;
+  if (!spoken) return { ok: false, voiceName: "" };
   stopSpeaking();
   const ac = new AbortController();
   speakAbort = ac;
   unlockAudio();
   const browser = await speakBrowser(spoken, options);
-  if (browser) return true;
-  if (speakAbort !== ac || ac.signal.aborted) return false;
+  if (browser.ok) return browser;
+  if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: browser.voiceName };
   try {
-    return await playServerSpeech(spoken, ac);
+    return await playServerSpeech(spoken, ac, {
+      ...options,
+      voiceName: options.voiceName || browser.voiceName || "Samantha",
+    });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return false;
-    return false;
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return { ok: false, voiceName: browser.voiceName };
+    }
+    return { ok: false, voiceName: browser.voiceName };
   }
 }

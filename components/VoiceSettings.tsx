@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_VOICE_RATE,
-  listEnglishVoices,
+  englishVoices,
   pickDefaultVoice,
   resolveVoice,
   speakText,
   unlockAudio,
+  waitForVoices,
   VOICE_PREVIEW_LINE,
   VOICE_RATE_MAX,
   VOICE_RATE_MIN,
@@ -21,19 +22,29 @@ export function VoiceSettings() {
   const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
-    function load() {
-      setVoices(listEnglishVoices());
+    let cancelled = false;
+    function apply(list: SpeechSynthesisVoice[]) {
+      if (!cancelled) setVoices(englishVoices(list));
     }
-    load();
+    void waitForVoices().then(apply);
     if (typeof window === "undefined" || !window.speechSynthesis) return;
-    window.speechSynthesis.addEventListener("voiceschanged", load);
-    return () => window.speechSynthesis.removeEventListener("voiceschanged", load);
+    const onChange = () => apply(window.speechSynthesis.getVoices());
+    window.speechSynthesis.addEventListener("voiceschanged", onChange);
+    return () => {
+      cancelled = true;
+      window.speechSynthesis.removeEventListener("voiceschanged", onChange);
+    };
   }, []);
 
   useEffect(() => {
-    if (!voices.length || prefs.voiceURI) return;
-    const recommended = pickDefaultVoice(voices);
-    if (recommended) updatePreferences({ voiceURI: recommended.voiceURI });
+    if (!voices.length || !prefs.voiceURI) return;
+    const saved = voices.find((voice) => voice.voiceURI === prefs.voiceURI);
+    if (saved && /^(alex|fred)\b/i.test(saved.name)) {
+      const recommended = pickDefaultVoice(voices);
+      if (recommended && recommended.voiceURI !== prefs.voiceURI) {
+        updatePreferences({ voiceURI: recommended.voiceURI });
+      }
+    }
   }, [voices, prefs.voiceURI, updatePreferences]);
 
   const selected = useMemo(() => resolveVoice(voices, prefs.voiceURI), [voices, prefs.voiceURI]);
@@ -43,7 +54,7 @@ export function VoiceSettings() {
     <section className="card p-5" style={{ gridColumn: "1 / -1" }}>
       <h2 className="text-lg">Voice</h2>
       <p className="mt-1 text-sm text-[var(--ink-soft)]">
-        Pick how Schedi sounds when it talks. Saved on this device.
+        Schedi uses a warm English voice (Samantha on a Mac). Preview it here, then save your pick.
       </p>
       <div className="grid-form mt-4">
         <label className="field" style={{ gridColumn: "1 / -1" }}>
@@ -95,6 +106,7 @@ export function VoiceSettings() {
             void speakText(VOICE_PREVIEW_LINE, {
               voiceURI: selectValue || prefs.voiceURI,
               rate: prefs.voiceRate || DEFAULT_VOICE_RATE,
+              voiceName: selected?.name,
             }).finally(() => setPreviewing(false));
           }}
         >
