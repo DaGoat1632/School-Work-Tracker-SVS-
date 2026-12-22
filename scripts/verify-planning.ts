@@ -152,7 +152,7 @@ const openEvening = state({
 const action = getTodayActionPlan(openEvening, now);
 assert(
   "TEST 4 names tonight window",
-  Boolean(action?.headline.includes("Tonight") && (action.slot.startMin === 18 * 60 || action.headline.includes("6:00"))),
+  Boolean(action?.headline.includes("You're free today") && (action.slot.startMin === 18 * 60 || action.headline.includes("6:00"))),
   action?.headline ?? "no action",
 );
 assert("TEST 4 recommends work", (action?.uses.length ?? 0) > 0);

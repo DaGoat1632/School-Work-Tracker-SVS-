@@ -770,6 +770,7 @@ const scheduleFree = buildDaySchedule(toISODate(tuesdayHome), seed)
   .reduce((sum, row) => sum + Math.max(0, (row.end ?? 0) - (row.start ?? 0)), 0);
 assert("home free minutes match today's free rows", tonight.minutes === scheduleFree, `${tonight.minutes} vs ${scheduleFree}`);
 assert("home free includes 3:10–4:15", tonight.rangeLabel.includes("3:10 PM") && tonight.rangeLabel.includes("4:15 PM"), tonight.rangeLabel);
+assert("home free ranges are not joined with or", !tonight.rangeLabel.includes(" or "), tonight.rangeLabel);
 assert("home free is not snapped to 3:30–4:00", !tonight.rangeLabel.includes("3:30 PM") && !tonight.rangeLabel.includes("4:00 PM"), tonight.rangeLabel);
 assert("home free is 4h 35m", tonight.hoursLabel === "4h 35m" && tonight.minutes === 275, `${tonight.hoursLabel} ${tonight.minutes}`);
 assert("banner skips past-due work", tonight.heroLine.includes("History essay draft") && tonight.heroLine.includes("in 7 days"), tonight.heroLine);
