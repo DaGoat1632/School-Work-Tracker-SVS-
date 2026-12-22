@@ -17,6 +17,7 @@ import {
   speakText,
   stopSpeaking,
   unlockAudio,
+  waitForVoices,
 } from "@/lib/speech";
 import { useStore } from "@/lib/store";
 import {
@@ -77,9 +78,13 @@ function speechCtor(): (new () => SpeechRec) | null {
 
 export function VoiceUiProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    void waitForVoices();
+  }, []);
   const value = {
     open: () => {
       unlockAudio();
+      void waitForVoices();
       setOpen(true);
     },
   };
@@ -100,6 +105,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   const [reply, setReply] = useState("Ask to add something, or ask about free time and due dates.");
   const [speaking, setSpeaking] = useState(false);
   const [voiceUnavailable, setVoiceUnavailable] = useState(false);
+  const [spokenVoice, setSpokenVoice] = useState("");
   const [supported, setSupported] = useState(true);
   const [speechDebug, setSpeechDebug] = useState("");
   const recRef = useRef<SpeechRec | null>(null);
@@ -129,13 +135,14 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     speakingRef.current = true;
     setSpeaking(true);
     setVoiceUnavailable(false);
-    const ok = await speakText(message, {
+    const result = await speakText(message, {
       voiceURI: voicePrefs.voiceURI,
       rate: voicePrefs.voiceRate,
     });
     speakingRef.current = false;
     setSpeaking(false);
-    if (!ok) setVoiceUnavailable(true);
+    setSpokenVoice(result.voiceName);
+    if (!result.ok) setVoiceUnavailable(true);
   }, [voicePrefs.voiceMuted, voicePrefs.voiceURI, voicePrefs.voiceRate]);
 
   const applyIntent = useCallback(
@@ -454,6 +461,9 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           <p className="text-xs text-[var(--ink-soft)]">{speechDebug}</p>
         ) : null}
         {voicePrefs.voiceMuted ? <p className="voice-heard">Voice is muted in Settings</p> : null}
+        {!voicePrefs.voiceMuted && spokenVoice ? (
+          <p className="voice-heard">Speaking as {spokenVoice}</p>
+        ) : null}
         {!voicePrefs.voiceMuted && (voiceUnavailable || !canSpeak()) ? (
           <p className="voice-heard">Voice unavailable</p>
         ) : null}
