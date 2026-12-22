@@ -11,7 +11,7 @@ GitHub Pages cannot host this app. Use [Vercel](https://vercel.com/new) (free Ho
 3. Framework: **Next.js**, production branch: **`main`**
 4. Optional: **Settings → Environment Variables**
    - `ANTHROPIC_API_KEY` (Claude study plans). Without it, plans still generate locally.
-   - `XAI_API_KEY` (Grok Ara / Eve / Rex / Sal / Leo spoken voice). Without it, Talk to Schedi uses a voice on this device.
+   - `OPENAI_API_KEY` (Onyx spoken voice). Without it, Talk to Schedi cannot speak.
 5. Click **Deploy**, then share the `*.vercel.app` URL
 
 Each friend keeps their own homework in their browser. They will not see yours.
@@ -24,7 +24,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Put `XAI_API_KEY` in `.env.local` (never commit it). Open [http://localhost:3000](http://localhost:3000). Data stays in the browser.
+Put `OPENAI_API_KEY` in `.env.local` (never commit it). Open [http://localhost:3000](http://localhost:3000). Data stays in the browser.
 
 ## Flow
 

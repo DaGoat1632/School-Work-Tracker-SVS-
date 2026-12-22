@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
-import { allowGrokVoice } from "@/lib/grokVoice";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
-const XAI_TTS_URLS = ["https://api.grok.com/v1/tts", "https://api.x.ai/v1/tts"];
+const OPENAI_TTS_URL = "https://api.openai.com/v1/audio/speech";
+const OPENAI_VOICE = "onyx";
+const OPENAI_INSTRUCTIONS =
+  "Speak as a warm, friendly man. Natural, conversational, and encouraging. Not robotic or stiff.";
 
 function spokenText(value: unknown): string {
   return String(value ?? "")
@@ -16,48 +19,53 @@ function spokenText(value: unknown): string {
 function spokenSpeed(value: unknown): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return 1;
-  return Math.min(1.5, Math.max(0.7, n));
+  return Math.min(4, Math.max(0.25, n));
 }
 
-async function grokSpeech(text: string, voiceId: string, speed: number, key: string): Promise<Response | null> {
-  const body = JSON.stringify({
-    text,
-    voice_id: voiceId,
-    language: "en",
-    speed,
-    output_format: {
-      codec: "mp3",
-      sample_rate: 24000,
-      bit_rate: 128000,
+async function openaiSpeech(text: string, speed: number, key: string): Promise<Response | null> {
+  const headers = {
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+  };
+  const attempts = [
+    {
+      model: "gpt-4o-mini-tts",
+      voice: OPENAI_VOICE,
+      input: text,
+      instructions: `${OPENAI_INSTRUCTIONS} Speak at ${speed} times normal speed.`,
+      response_format: "pcm",
     },
-    text_normalization: true,
-  });
-  for (const url of XAI_TTS_URLS) {
+    {
+      model: "tts-1",
+      voice: OPENAI_VOICE,
+      input: text,
+      response_format: "pcm",
+      speed,
+    },
+  ];
+  for (const body of attempts) {
     try {
-      const response = await fetch(url, {
+      const response = await fetch(OPENAI_TTS_URL, {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${key}`,
-          "Content-Type": "application/json",
-        },
-        body,
+        headers,
+        body: JSON.stringify(body),
       });
-      if (response.ok) return response;
+      if (response.ok && response.body) return response;
     } catch {
-      // Try the next documented host.
+      // Try the next documented model.
     }
   }
   return null;
 }
 
 export async function GET() {
-  return NextResponse.json({ grok: Boolean(process.env.XAI_API_KEY) });
+  return NextResponse.json({ openai: Boolean(process.env.OPENAI_API_KEY) });
 }
 
 export async function POST(request: Request) {
-  let payload: { text?: string; rate?: number; voice?: string };
+  let payload: { text?: string; rate?: number };
   try {
-    payload = (await request.json()) as { text?: string; rate?: number; voice?: string };
+    payload = (await request.json()) as { text?: string; rate?: number };
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
@@ -65,24 +73,22 @@ export async function POST(request: Request) {
   const text = spokenText(payload.text);
   if (!text) return NextResponse.json({ error: "empty" }, { status: 400 });
 
-  const key = process.env.XAI_API_KEY;
+  const key = process.env.OPENAI_API_KEY;
   if (!key) {
     return NextResponse.json({ error: "missing_key" }, { status: 501 });
   }
 
-  const voice = allowGrokVoice(payload.voice);
-  const upstream = await grokSpeech(text, voice, spokenSpeed(payload.rate), key);
-  if (!upstream) {
+  const upstream = await openaiSpeech(text, spokenSpeed(payload.rate), key);
+  if (!upstream?.body) {
     return NextResponse.json({ error: "tts_failed" }, { status: 502 });
   }
 
-  const bytes = await upstream.arrayBuffer();
-  const type = upstream.headers.get("content-type") || "audio/mpeg";
-  return new Response(bytes, {
+  return new Response(upstream.body, {
     headers: {
-      "Content-Type": type,
+      "Content-Type": "audio/pcm",
       "Cache-Control": "no-store",
-      "X-Schedi-Voice": voice,
+      "X-Schedi-Voice": OPENAI_VOICE,
+      "X-Schedi-Sample-Rate": "24000",
     },
   });
 }

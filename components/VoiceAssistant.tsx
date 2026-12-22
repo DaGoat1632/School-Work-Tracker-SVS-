@@ -12,13 +12,7 @@ import {
 import { IconMic } from "@/components/Icons";
 import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "@/lib/due";
 import { detectTimeConflicts } from "@/lib/planning";
-import {
-  canSpeak,
-  speakText,
-  stopSpeaking,
-  unlockAudio,
-  waitForVoices,
-} from "@/lib/speech";
+import { canSpeak, speakText, stopSpeaking, unlockAudio } from "@/lib/speech";
 import { useStore } from "@/lib/store";
 import {
   buildVoiceContext,
@@ -79,12 +73,11 @@ function speechCtor(): (new () => SpeechRec) | null {
 export function VoiceUiProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    void waitForVoices();
+    unlockAudio();
   }, []);
   const value = {
     open: () => {
       unlockAudio();
-      void waitForVoices();
       setOpen(true);
     },
   };
@@ -106,7 +99,6 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   const [speaking, setSpeaking] = useState(false);
   const [voiceUnavailable, setVoiceUnavailable] = useState(false);
   const [spokenVoice, setSpokenVoice] = useState("");
-  const [usingDeviceVoice, setUsingDeviceVoice] = useState(false);
   const [supported, setSupported] = useState(true);
   const [speechDebug, setSpeechDebug] = useState("");
   const recRef = useRef<SpeechRec | null>(null);
@@ -137,16 +129,13 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     setSpeaking(true);
     setVoiceUnavailable(false);
     const result = await speakText(message, {
-      voiceURI: voicePrefs.voiceURI,
       rate: voicePrefs.voiceRate,
-      grokVoice: voicePrefs.grokVoice,
     });
     speakingRef.current = false;
     setSpeaking(false);
     setSpokenVoice(result.voiceName);
-    setUsingDeviceVoice(result.source === "device" || result.reason === "missing_key");
     if (!result.ok) setVoiceUnavailable(true);
-  }, [voicePrefs.voiceMuted, voicePrefs.voiceURI, voicePrefs.voiceRate, voicePrefs.grokVoice]);
+  }, [voicePrefs.voiceMuted, voicePrefs.voiceRate]);
 
   const applyIntent = useCallback(
     (intent: VoiceIntent) => {
@@ -404,14 +393,9 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     setSupported(Boolean(speechCtor()));
-    if (typeof window === "undefined" || !window.speechSynthesis) return;
-    window.speechSynthesis.getVoices();
-    const onVoices = () => window.speechSynthesis.getVoices();
-    window.speechSynthesis.addEventListener("voiceschanged", onVoices);
     return () => {
       resetRecognition();
-      window.speechSynthesis.removeEventListener("voiceschanged", onVoices);
-      window.speechSynthesis.cancel();
+      stopSpeaking();
     };
   }, []);
 
@@ -465,11 +449,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
         ) : null}
         {voicePrefs.voiceMuted ? <p className="voice-heard">Voice is muted</p> : null}
         {!voicePrefs.voiceMuted && spokenVoice ? (
-          <p className="voice-heard">
-            {usingDeviceVoice
-              ? `Using ${spokenVoice} on this device. Grok isn't connected on this site.`
-              : `Speaking as ${spokenVoice}`}
-          </p>
+          <p className="voice-heard">Speaking as {spokenVoice}</p>
         ) : null}
         {!voicePrefs.voiceMuted && (voiceUnavailable || !canSpeak()) ? (
           <p className="voice-heard">Voice unavailable</p>
