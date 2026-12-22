@@ -54,7 +54,7 @@ export function VoiceSettings() {
     <section className="card p-5" style={{ gridColumn: "1 / -1" }}>
       <h2 className="text-lg">Voice</h2>
       <p className="mt-1 text-sm text-[var(--ink-soft)]">
-        Schedi uses Leo when that voice is on this device. Preview it here, then save your pick.
+        Schedi speaks with Grok’s Leo voice. Mute it here, or it will use a voice on this device if Leo cannot play.
       </p>
       <div className="grid-form mt-4">
         <label className="field" style={{ gridColumn: "1 / -1" }}>

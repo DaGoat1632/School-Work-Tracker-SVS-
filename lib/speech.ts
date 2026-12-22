@@ -209,35 +209,29 @@ async function playServerSpeech(text: string, ac: AbortController, options: Spea
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       text,
-      voice: options.voiceName || DEFAULT_VOICE_NAME,
+      rate: options.rate ?? DEFAULT_VOICE_RATE,
     }),
     signal: ac.signal,
   });
   if (!response.ok) return { ok: false, voiceName: "" };
+  const type = response.headers.get("content-type") || "audio/mpeg";
+  const voiceName = response.headers.get("x-schedi-voice") === "leo" ? "Leo" : DEFAULT_VOICE_NAME;
   const bytes = await response.arrayBuffer();
   if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
-  if (audioCtx) {
-    if (audioCtx.state === "suspended") await audioCtx.resume();
-    if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
-    const decoded = await audioCtx.decodeAudioData(bytes.slice(0));
-    if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
-    return await new Promise((resolve) => {
-      const source = audioCtx!.createBufferSource();
-      source.buffer = decoded;
-      source.connect(audioCtx!.destination);
-      heldSource = source;
-      source.onended = () => {
-        if (heldSource === source) heldSource = null;
-        resolve({ ok: true, voiceName: options.voiceName || DEFAULT_VOICE_NAME });
-      };
-      source.start();
-    });
-  }
-  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-  heldAudio = new Audio(url);
-  heldAudio.volume = 1;
-  await heldAudio.play();
-  return { ok: true, voiceName: options.voiceName || DEFAULT_VOICE_NAME };
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  return await new Promise((resolve) => {
+    const audio = new Audio(url);
+    audio.volume = 1;
+    heldAudio = audio;
+    const finish = (ok: boolean) => {
+      if (heldAudio === audio) heldAudio = null;
+      URL.revokeObjectURL(url);
+      resolve({ ok, voiceName: ok ? voiceName : "" });
+    };
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+    void audio.play().catch(() => finish(false));
+  });
 }
 
 export async function speakText(text: string, options: SpeakOptions = {}): Promise<SpeakResult> {
@@ -247,18 +241,14 @@ export async function speakText(text: string, options: SpeakOptions = {}): Promi
   const ac = new AbortController();
   speakAbort = ac;
   unlockAudio();
-  const browser = await speakBrowser(spoken, options);
-  if (browser.ok) return browser;
-  if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: browser.voiceName };
   try {
-    return await playServerSpeech(spoken, ac, {
-      ...options,
-      voiceName: options.voiceName || browser.voiceName || DEFAULT_VOICE_NAME,
-    });
+    const server = await playServerSpeech(spoken, ac, options);
+    if (server.ok) return server;
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
-      return { ok: false, voiceName: browser.voiceName };
+      return { ok: false, voiceName: "" };
     }
-    return { ok: false, voiceName: browser.voiceName };
   }
+  if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
+  return speakBrowser(spoken, options);
 }
