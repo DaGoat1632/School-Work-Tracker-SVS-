@@ -1882,7 +1882,115 @@ a.day-travel:focus-visible {
 .today-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-item {
+  display: grid;
+  gap: 4px;
+}
+
+.today-row {
+  display: grid;
+  grid-template-columns: 4.6rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 34px;
+  padding: 0.3rem 0.7rem;
+  border-radius: 10px;
+  border: 0.5px solid transparent;
+}
+
+.today-row-time {
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.today-row-title {
+  min-width: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-row.free {
+  background: #1d9e75;
+  color: #fff7f0;
+}
+
+.today-row.activity {
+  background: #e8600a;
+  color: #fff7f0;
+}
+
+.today-row.school {
+  background: #d4b496;
+  color: #2c1a0e;
+}
+
+.today-row.study {
+  background: #ef9f27;
+  color: #2c1a0e;
+}
+
+.today-row.due {
+  background: #fcebeb;
+  color: #e24b4a;
+}
+
+.today-row.travel {
+  background: #fff7f0;
+  color: #2c1a0e;
+  border: 1.5px dashed #b7a394;
+}
+
+.today-row.conflict {
+  box-shadow: inset 0 0 0 1.5px #e24b4a;
+}
+
+.today-row.done {
+  opacity: 0.55;
+}
+
+.today-row.done .today-row-title {
+  text-decoration: line-through;
+}
+
+.today-row.travel .day-travel {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.today-travel-hint {
+  margin: 0;
+  padding: 0.2rem 0.7rem;
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+}
+
+.today-row-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.today-row-done:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 8px;
 }
 
 .day-card.done {
