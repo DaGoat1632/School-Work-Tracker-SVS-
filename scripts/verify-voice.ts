@@ -1,4 +1,4 @@
-import { interpretVoice } from "../lib/voice";
+import { interpretVoice, unclearReply } from "../lib/voice";
 import { DEFAULT_PREFERENCES, type AppState, type Task } from "../lib/types";
 import { combineDateAndTime, formatDayLabel, formatTime, startOfDay } from "../lib/time";
 
@@ -229,6 +229,88 @@ assert(
   "empty weekday is still an answer",
   dueFriday.kind === "answer" && /nothing is due friday/i.test(dueFriday.reply),
   dueFriday.kind === "answer" ? dueFriday.reply : dueFriday.kind,
+);
+
+const overdueWeek = state({
+  tasks: [
+    ...fixture.tasks,
+    task({
+      id: "late-lab",
+      title: "Late lab",
+      dueAt: combineDateAndTime(new Date("2026-10-28T09:00:00"), "09:00").toISOString(),
+    }),
+    task({
+      id: "history",
+      title: "History essay draft",
+      dueAt: combineDateAndTime(new Date("2026-11-08T21:00:00"), "21:00").toISOString(),
+    }),
+  ],
+});
+const dueThisWeek = interpretVoice("What's due this week?", overdueWeek, now);
+assert(
+  "this week lists upcoming separately from past due",
+  dueThisWeek.kind === "answer" &&
+    /spanish/i.test(dueThisWeek.reply) &&
+    /past due/i.test(dueThisWeek.reply) &&
+    /late lab/i.test(dueThisWeek.reply) &&
+    !dueThisWeek.reply.toLowerCase().startsWith("due this week: late lab"),
+  dueThisWeek.kind === "answer" ? dueThisWeek.reply : dueThisWeek.kind,
+);
+assert(
+  "this week does not treat past due as upcoming",
+  dueThisWeek.kind === "answer" &&
+    dueThisWeek.reply.indexOf("Past due") > dueThisWeek.reply.toLowerCase().indexOf("spanish"),
+  dueThisWeek.kind === "answer" ? dueThisWeek.reply : dueThisWeek.kind,
+);
+const onlyOldPastDue = state({
+  tasks: [
+    task({
+      id: "old-chem",
+      title: "Chemistry quiz prep",
+      dueAt: combineDateAndTime(new Date("2026-09-25T08:00:00"), "08:00").toISOString(),
+    }),
+  ],
+});
+const weekWithOldPast = interpretVoice("What's due this week?", onlyOldPastDue, now);
+assert(
+  "past due outside this week is still listed separately",
+  weekWithOldPast.kind === "answer" &&
+    /nothing upcoming this week/i.test(weekWithOldPast.reply) &&
+    /past due/i.test(weekWithOldPast.reply) &&
+    /chemistry/i.test(weekWithOldPast.reply),
+  weekWithOldPast.kind === "answer" ? weekWithOldPast.reply : weekWithOldPast.kind,
+);
+
+const whatsNext = interpretVoice("What's next?", overdueWeek, now);
+assert(
+  "what's next uses upcoming not past due",
+  whatsNext.kind === "answer" &&
+    /spanish/i.test(whatsNext.reply) &&
+    /past due/i.test(whatsNext.reply) &&
+    /late lab/i.test(whatsNext.reply) &&
+    !whatsNext.reply.toLowerCase().includes("next up is late lab"),
+  whatsNext.kind === "answer" ? whatsNext.reply : whatsNext.kind,
+);
+
+const historyDue = interpretVoice("When is my history essay due?", overdueWeek, now);
+assert(
+  "history essay due uses the real task",
+  historyDue.kind === "answer" && /history essay/i.test(historyDue.reply),
+  historyDue.kind === "answer" ? historyDue.reply : historyDue.kind,
+);
+
+const heardOnly = interpretVoice("Check", fixture, now);
+assert(
+  "short unknown speech says what it heard",
+  heardOnly.kind === "clarify" &&
+    /I heard "Check"/i.test(heardOnly.reply) &&
+    heardOnly.reply.includes("What's due this week?") &&
+    heardOnly.reply.includes("When is my history essay due?"),
+  heardOnly.kind === "clarify" ? heardOnly.reply : heardOnly.kind,
+);
+assert(
+  "unclear helper names two example questions",
+  unclearReply("Check").includes("What's due this week?") && unclearReply("Check").includes("When is my history essay due?"),
 );
 
 const changeDue = interpretVoice("change the spanish quiz due date to Friday", fixture, now);

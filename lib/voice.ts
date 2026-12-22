@@ -1,4 +1,4 @@
-import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "./due";
+import { isDueDateTimePast, isPastDue, PAST_DUE_VOICE_MESSAGE } from "./due";
 import { formatClockRange } from "./format";
 import { dayFreeMinutes, FREE_TODAY_HEADING, hoursNice, tonightWindow, weekDays } from "./overview";
 import { detectAllTimeConflicts } from "./planning";
@@ -102,7 +102,7 @@ export function buildVoiceContext(state: AppState, now = new Date()): VoiceConte
 export function interpretVoice(transcript: string, state: AppState, now = new Date()): VoiceIntent {
   const text = normalize(transcript);
   if (!text) {
-    return { kind: "clarify", reply: "I didn't catch that. Try again, or type it." };
+    return { kind: "clarify", reply: unclearReply(transcript) };
   }
 
   const dueChange = parseSetDue(text, state, now);
@@ -119,9 +119,21 @@ export function interpretVoice(transcript: string, state: AppState, now = new Da
 
   return {
     kind: "clarify",
-    reply:
-      "I can add something, change a due date, or answer questions like what's due this week. What should I do?",
+    reply: unclearReply(transcript),
   };
+}
+
+export function unclearReply(heard: string): string {
+  const trimmed = heard.trim();
+  const prefix = trimmed ? `I heard "${trimmed}". ` : "";
+  return `${prefix}I didn't catch that. Try "What's due this week?" or "When is my history essay due?"`;
+}
+
+export function shouldSkipVoiceModel(intent: VoiceIntent, text: string): boolean {
+  if (intent.kind !== "clarify") return false;
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 2) return true;
+  return /I didn't catch that\. Try "What's due this week\?"/.test(intent.reply);
 }
 
 export function rejectPastDueIntent(intent: VoiceIntent, now = new Date()): VoiceIntent {
@@ -250,12 +262,16 @@ function isQuestion(text: string): boolean {
   return /^(how|when|what|whats|wheres|do i|does|is there|are there|which|who|can you tell|tell me|show|list|give me)\b/.test(
     text,
   ) ||
-    /\b(how much free|how many|when is|due date|whats due|whats on|due on|free time|assignments left|homework left|show me)\b/.test(
+    /\b(how much free|how many|when is|due date|whats due|whats next|whats on|due on|free time|assignments left|homework left|show me|upcoming)\b/.test(
       text,
     );
 }
 
 function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
+  if (/\b(whats next|what is next|what next)\b/.test(text) || (/\bupcoming\b/.test(text) && /\b(task|homework|assignment|due)\b/.test(text))) {
+    return answerWhatsNext(state, now);
+  }
+
   if (isAssignmentCountQuestion(text)) {
     return answerAssignmentCount(text, state, now);
   }
@@ -286,7 +302,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
   if (/\bwhen is\b/.test(text) && /\bdue\b/.test(text)) {
     const query = text.replace(/^.*when is\s+/, "").replace(/\s+due.*$/, "").trim();
     const task = genericTaskQuery(query)
-      ? soonestTask(state)
+      ? soonestTask(state, now)
       : matchTask(state, query);
     if (!task) {
       return { kind: "clarify", reply: `I couldn't find a task matching "${query}". What's the homework called?` };
@@ -346,7 +362,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
 
   return {
     kind: "clarify",
-    reply: "Ask me how much free time you have, what's due, or tell me to add an event.",
+    reply: unclearReply(text),
   };
 }
 
@@ -381,17 +397,55 @@ function matchingDueTasks(text: string, state: AppState, now: Date): { tasks: Ta
   return { tasks, period };
 }
 
+function splitUpcomingAndPastDue(tasks: Task[], now: Date): { upcoming: Task[]; pastDue: Task[] } {
+  const upcoming: Task[] = [];
+  const pastDue: Task[] = [];
+  for (const task of tasks) {
+    if (isPastDue(task.dueAt, now)) pastDue.push(task);
+    else upcoming.push(task);
+  }
+  return { upcoming, pastDue };
+}
+
+function listTaskDue(tasks: Task[], now: Date): string {
+  return tasks.map((task) => `${task.title}, due ${speakDue(task.dueAt, now)}`).join("; ");
+}
+
+function replyWithPastDue(upcomingLine: string, pastDue: Task[], now: Date): string {
+  if (pastDue.length === 0) return upcomingLine;
+  return `${upcomingLine} Past due: ${listTaskDue(pastDue, now)}.`;
+}
+
+function answerWhatsNext(state: AppState, now: Date): VoiceIntent {
+  const next = soonestTask(state, now);
+  const pastDue = allPastDueTasks(state, now);
+  if (!next && pastDue.length === 0) {
+    return { kind: "answer", reply: "Nothing is due next." };
+  }
+  const upcomingLine = next
+    ? `Next up is ${next.title}, due ${speakDue(next.dueAt, now)}.`
+    : "Nothing upcoming.";
+  return { kind: "answer", reply: replyWithPastDue(upcomingLine, pastDue, now) };
+}
+
+function allPastDueTasks(state: AppState, now: Date): Task[] {
+  return state.tasks
+    .filter((task) => !task.completed && isPastDue(task.dueAt, now))
+    .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
+}
+
 function answerDueList(text: string, state: AppState, now: Date): VoiceIntent {
   const { tasks, period } = matchingDueTasks(text, state, now);
   const window = period ? ` ${period.label}` : "";
-  if (tasks.length === 0) {
+  const { upcoming } = splitUpcomingAndPastDue(tasks, now);
+  const pastDue = allPastDueTasks(state, now);
+  if (upcoming.length === 0 && pastDue.length === 0) {
     return { kind: "answer", reply: `Nothing is due${window || " right now"}.` };
   }
-  const listed = tasks.map((task) => `${task.title}, due ${speakDue(task.dueAt, now)}`);
-  return {
-    kind: "answer",
-    reply: `Due${window}: ${listed.join("; ")}.`,
-  };
+  const upcomingLine = upcoming.length
+    ? `Due${window}: ${listTaskDue(upcoming, now)}.`
+    : `Nothing upcoming${window}.`;
+  return { kind: "answer", reply: replyWithPastDue(upcomingLine, pastDue, now) };
 }
 
 function parseSetDue(text: string, state: AppState, now: Date): VoiceIntent | null {
@@ -408,7 +462,7 @@ function parseSetDue(text: string, state: AppState, now: Date): VoiceIntent | nu
     .replace(/\b(due date|deadline|due)\b.*/, "")
     .replace(/\b(for|of|to)\s*$/, "")
     .trim();
-  const task = genericTaskQuery(query) ? soonestTask(state) : matchTask(state, query);
+  const task = genericTaskQuery(query) ? soonestTask(state, now) : matchTask(state, query);
   if (!task) {
     return {
       kind: "clarify",
@@ -760,25 +814,26 @@ function parseCountPeriod(text: string, now: Date): CountPeriod | null {
 function answerAssignmentCount(text: string, state: AppState, now: Date): VoiceIntent {
   const kind = assignmentKind(text);
   const { tasks, period } = matchingDueTasks(text, state, now);
-  const noun = countNoun(kind.noun, tasks.length);
+  const { upcoming, pastDue } = splitUpcomingAndPastDue(tasks, now);
+  const noun = countNoun(kind.noun, upcoming.length);
   const window = period ? ` ${period.label}` : "";
-  if (tasks.length === 0) {
+  if (upcoming.length === 0 && pastDue.length === 0) {
     return { kind: "answer", reply: `You have no ${noun} left${window}.` };
   }
-  const names = tasks.map((task) => `${task.title} ${speakDue(task.dueAt, now)}`);
-  return {
-    kind: "answer",
-    reply: `You have ${tasks.length} ${noun} left${window}: ${names.join("; ")}.`,
-  };
+  const names = upcoming.map((task) => `${task.title} ${speakDue(task.dueAt, now)}`);
+  const upcomingLine = upcoming.length
+    ? `You have ${upcoming.length} ${noun} left${window}: ${names.join("; ")}.`
+    : `You have no ${noun} left${window}.`;
+  return { kind: "answer", reply: replyWithPastDue(upcomingLine, pastDue, now) };
 }
 
 function genericTaskQuery(query: string): boolean {
   return /^(this |my )?(assignment|homework|task)$/.test(query);
 }
 
-function soonestTask(state: AppState): Task | undefined {
+function soonestTask(state: AppState, now = new Date()): Task | undefined {
   return [...state.tasks]
-    .filter((task) => !task.completed)
+    .filter((task) => !task.completed && !isPastDue(task.dueAt, now))
     .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())[0];
 }
 

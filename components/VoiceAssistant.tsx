@@ -16,11 +16,12 @@ import { useStore } from "@/lib/store";
 import {
   buildVoiceContext,
   interpretVoice,
+  shouldSkipVoiceModel,
   taskByIdOrName,
   type VoiceIntent,
 } from "@/lib/voice";
 
-const SPEECH_PAUSE_MS = 1800;
+const SPEECH_PAUSE_MS = 2000;
 
 type SpeechResult = {
   isFinal: boolean;
@@ -75,7 +76,7 @@ let speakAbort: AbortController | null = null;
 let audioCtx: AudioContext | null = null;
 
 function canSpeak() {
-  return typeof window !== "undefined";
+  return typeof window !== "undefined" && "speechSynthesis" in window;
 }
 
 function unlockAudio() {
@@ -108,64 +109,102 @@ function stopSpeaking() {
   heldUtterance = null;
 }
 
-function speakBrowser(text: string) {
-  if (typeof window === "undefined" || !window.speechSynthesis) return;
-  const synth = window.speechSynthesis;
-  if (synth.paused) synth.resume();
-  heldUtterance = new SpeechSynthesisUtterance(text);
-  heldUtterance.lang = "en-US";
-  heldUtterance.volume = 1;
-  heldUtterance.rate = 1;
-  synth.speak(heldUtterance);
-  if (synth.paused) synth.resume();
+function pickEnglishVoice(synth: SpeechSynthesis): SpeechSynthesisVoice | null {
+  const voices = synth.getVoices();
+  return (
+    voices.find((voice) => voice.lang.toLowerCase().startsWith("en") && voice.default) ??
+    voices.find((voice) => voice.lang.toLowerCase().startsWith("en")) ??
+    voices[0] ??
+    null
+  );
 }
 
-async function speak(text: string) {
-  console.log("Pratham debug", text);
+function speakBrowser(text: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!canSpeak() || !window.speechSynthesis) {
+      resolve(false);
+      return;
+    }
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "en-US";
+    utter.volume = 1;
+    utter.rate = 1;
+    const voice = pickEnglishVoice(synth);
+    if (voice) utter.voice = voice;
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (heldUtterance === utter) heldUtterance = null;
+      resolve(ok);
+    };
+    utter.onend = () => finish(true);
+    utter.onerror = () => finish(false);
+    heldUtterance = utter;
+    window.setTimeout(() => {
+      if (synth.paused) synth.resume();
+      synth.speak(utter);
+      if (synth.paused) synth.resume();
+    }, 60);
+    window.setTimeout(() => {
+      if (settled) return;
+      if (!synth.speaking && !synth.pending) finish(false);
+    }, 800);
+  });
+}
+
+async function playServerSpeech(text: string, ac: AbortController): Promise<boolean> {
+  const response = await fetch("/api/speak", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal: ac.signal,
+  });
+  if (!response.ok) return false;
+  const bytes = await response.arrayBuffer();
+  if (speakAbort !== ac || ac.signal.aborted) return false;
+  if (audioCtx) {
+    if (audioCtx.state === "suspended") await audioCtx.resume();
+    if (speakAbort !== ac || ac.signal.aborted) return false;
+    const decoded = await audioCtx.decodeAudioData(bytes.slice(0));
+    if (speakAbort !== ac || ac.signal.aborted) return false;
+    return await new Promise((resolve) => {
+      const source = audioCtx!.createBufferSource();
+      source.buffer = decoded;
+      source.connect(audioCtx!.destination);
+      heldSource = source;
+      source.onended = () => {
+        if (heldSource === source) heldSource = null;
+        resolve(true);
+      };
+      source.start();
+    });
+  }
+  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+  heldAudio = new Audio(url);
+  heldAudio.volume = 1;
+  await heldAudio.play();
+  return true;
+}
+
+async function speak(text: string): Promise<boolean> {
   const spoken = text.trim();
-  if (!spoken) return;
+  if (!spoken) return false;
   stopSpeaking();
   const ac = new AbortController();
   speakAbort = ac;
   unlockAudio();
+  const browser = await speakBrowser(spoken);
+  if (browser) return true;
+  if (speakAbort !== ac || ac.signal.aborted) return false;
   try {
-    const response = await fetch("/api/speak", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: spoken }),
-      signal: ac.signal,
-    });
-    if (response.ok) {
-      console.log("Pratham debug response ok");
-      const bytes = await response.arrayBuffer();
-      if (speakAbort !== ac || ac.signal.aborted) return;
-      if (audioCtx) {
-        if (audioCtx.state === "suspended") await audioCtx.resume();
-        if (speakAbort !== ac || ac.signal.aborted) return;
-        const decoded = await audioCtx.decodeAudioData(bytes.slice(0));
-        if (speakAbort !== ac || ac.signal.aborted) return;
-        const source = audioCtx.createBufferSource();
-        source.buffer = decoded;
-        source.connect(audioCtx.destination);
-        heldSource = source;
-        source.onended = () => {
-          if (heldSource === source) heldSource = null;
-        };
-        source.start();
-        return;
-      }
-      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-      heldAudio = new Audio(url);
-      heldAudio.volume = 1;
-      await heldAudio.play();
-      return;
-    }
+    return await playServerSpeech(spoken, ac);
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return;
-    // Fall through to the browser voice.
+    if (error instanceof DOMException && error.name === "AbortError") return false;
+    return false;
   }
-  if (speakAbort !== ac || ac.signal.aborted) return;
-  //speakBrowser(spoken);
 }
 
 export function VoiceUiProvider({ children }: { children: ReactNode }) {
@@ -192,9 +231,11 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   const [heard, setHeard] = useState("");
   const [reply, setReply] = useState("Ask to add something, or ask about free time and due dates.");
   const [speaking, setSpeaking] = useState(false);
+  const [voiceUnavailable, setVoiceUnavailable] = useState(false);
   const [supported, setSupported] = useState(true);
   const [speechDebug, setSpeechDebug] = useState("");
   const recRef = useRef<SpeechRec | null>(null);
+  const speakingRef = useRef(false);
   const pendingSpeakRef = useRef<string | null>(null);
   const bufferRef = useRef("");
   const interimRef = useRef("");
@@ -204,6 +245,19 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   const networkRetryRef = useRef(false);
   const typedRef = useRef<HTMLInputElement | null>(null);
   const handleTranscriptRef = useRef<(transcript: string) => Promise<void>>(async () => {});
+
+  const playReply = useCallback(async (message: string) => {
+    resetRecognition();
+    pendingSpeakRef.current = message;
+    setReply(message);
+    speakingRef.current = true;
+    setSpeaking(true);
+    setVoiceUnavailable(false);
+    const ok = await speak(message);
+    speakingRef.current = false;
+    setSpeaking(false);
+    if (!ok) setVoiceUnavailable(true);
+  }, []);
 
   const applyIntent = useCallback(
     (intent: VoiceIntent) => {
@@ -232,12 +286,9 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
         else if (isDueDateTimePast(intent.dueAt)) message = PAST_DUE_VOICE_MESSAGE;
         else updateTask(task.id, { dueAt: intent.dueAt });
       }
-      setReply(message);
-      pendingSpeakRef.current = message;
-      setSpeaking(true);
-      void speak(message);
+      void playReply(message);
     },
-    [addEvent, addTask, updateTask, state],
+    [addEvent, addTask, updateTask, playReply, state],
   );
 
   const handleTranscript = useCallback(
@@ -248,7 +299,9 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
       setBusy(true);
       const local = interpretVoice(text, state);
       try {
-        if (local.kind === "clarify") {
+        if (local.kind === "clarify" && shouldSkipVoiceModel(local, text)) {
+          applyIntent(local);
+        } else if (local.kind === "clarify") {
           const response = await fetch("/api/voice", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -346,6 +399,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   }
 
   function startListening(isRetry = false) {
+    if (speakingRef.current) return;
     const Ctor = speechCtor();
     if (!Ctor) {
       setSupported(false);
@@ -367,6 +421,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     rec.continuous = true;
     unlockAudio();
     rec.onresult = (event) => {
+      if (speakingRef.current) return;
       let interim = "";
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
         const result = event.results[index];
@@ -384,7 +439,17 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
       const message = event?.message || "";
       console.error("SpeechRecognition error", { error: code, message, event });
       setSpeechDebug(message ? `${code}: ${message}` : code);
-      if (code === "aborted" || code === "no-speech") return;
+      if (code === "aborted") return;
+      if (code === "no-speech") {
+        if (listeningRef.current && recRef.current === rec) {
+          try {
+            rec.start();
+          } catch {
+            waitForSentenceEnd();
+          }
+        }
+        return;
+      }
       if (code === "network" && !networkRetryRef.current) {
         networkRetryRef.current = true;
         listeningRef.current = false;
@@ -404,10 +469,15 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
       if (code === "network") {
         setReply(NETWORK_REPLY);
         window.setTimeout(() => typedRef.current?.focus(), 0);
+      } else if (code === "audio-capture" || code === "not-allowed") {
+        setVoiceUnavailable(true);
+        setReply("Voice unavailable");
+      } else {
+        setReply("I couldn't hear that. Try again, or type it.");
       }
     };
     rec.onend = () => {
-      if (!listeningRef.current || recRef.current !== rec) return;
+      if (speakingRef.current || !listeningRef.current || recRef.current !== rec) return;
       try {
         rec.start();
       } catch {
@@ -428,6 +498,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
 
   function haltSpeech() {
     stopSpeaking();
+    speakingRef.current = false;
     setSpeaking(false);
   }
 
@@ -467,10 +538,10 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           type="button"
           className={`voice-listen ${listening ? "on" : ""}`}
           onClick={() => (listening ? stopListening() : startListening())}
-          disabled={!supported || busy}
+          disabled={!supported || busy || speaking}
         >
           <IconMic />
-          {listening ? "Stop" : supported ? "Tap to speak" : "Voice not supported here"}
+          {listening ? "Stop" : speaking ? "Speaking…" : supported ? "Tap to speak" : "Voice not supported here"}
         </button>
 
         <form
@@ -495,25 +566,21 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           </button>
         </form>
 
-        {heard ? <p className="voice-heard">You: {heard}</p> : null}
+        {heard ? <p className="voice-heard">{listening ? "Hearing: " : "You: "}{heard}</p> : null}
         <p className="voice-reply">{busy ? "Thinking…" : reply}</p>
         {speechDebug ? (
           <p className="text-xs text-[var(--ink-soft)]">{speechDebug}</p>
         ) : null}
-        {!canSpeak() ? (
-          <p className="voice-heard">This browser cannot speak replies. Try Chrome or Safari on this computer.</p>
-        ) : null}
+        {voiceUnavailable || !canSpeak() ? <p className="voice-heard">Voice unavailable</p> : null}
 
         <div className="voice-type">
           <button
             type="button"
             className="btn work"
-            disabled={!pendingSpeakRef.current && !reply}
+            disabled={speaking || (!pendingSpeakRef.current && !reply)}
             onClick={() => {
               const text = pendingSpeakRef.current || reply;
-              setSpeaking(true);
-              unlockAudio();
-              void speak(text);
+              void playReply(text);
             }}
           >
             {speaking ? "Speaking…" : "Hear that"}
