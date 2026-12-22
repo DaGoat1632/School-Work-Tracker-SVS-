@@ -631,6 +631,7 @@ const navCases: [string, string][] = [
   ["/add/sports", "/activities"],
   ["/add/extracurricular", "/activities"],
   ["/add/other", "/activities"],
+  ["/add/school", "/activities"],
   ["/reminders", "/reminders"],
   ["/reminders/inbox", "/reminders"],
   ["/settings", "/settings"],
