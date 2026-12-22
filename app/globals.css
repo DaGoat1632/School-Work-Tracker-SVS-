@@ -215,6 +215,48 @@ textarea {
   transform: translateX(1.05rem);
 }
 
+.voice-picks {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.voice-pick {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.7rem;
+  align-items: center;
+  border: 0.5px solid var(--card-border);
+  border-radius: 12px;
+  padding: 0.7rem 0.8rem;
+  background: #ffffff;
+}
+
+.voice-pick.on {
+  border-color: var(--orange);
+  background: var(--orange-fill);
+}
+
+.voice-pick-main {
+  display: grid;
+  gap: 0.15rem;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+}
+
+.voice-pick-name {
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+
+.voice-pick-desc {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
 .workspace {
   display: flex;
   flex-direction: column;

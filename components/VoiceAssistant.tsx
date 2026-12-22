@@ -97,7 +97,7 @@ export function VoiceUiProvider({ children }: { children: ReactNode }) {
 }
 
 function VoicePanel({ onClose }: { onClose: () => void }) {
-  const { state, addEvent, addTask, updateTask } = useStore();
+  const { state, addEvent, addTask, updateTask, updatePreferences } = useStore();
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState("");
@@ -138,12 +138,13 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     const result = await speakText(message, {
       voiceURI: voicePrefs.voiceURI,
       rate: voicePrefs.voiceRate,
+      grokVoice: voicePrefs.grokVoice,
     });
     speakingRef.current = false;
     setSpeaking(false);
     setSpokenVoice(result.voiceName);
     if (!result.ok) setVoiceUnavailable(true);
-  }, [voicePrefs.voiceMuted, voicePrefs.voiceURI, voicePrefs.voiceRate]);
+  }, [voicePrefs.voiceMuted, voicePrefs.voiceURI, voicePrefs.voiceRate, voicePrefs.grokVoice]);
 
   const applyIntent = useCallback(
     (intent: VoiceIntent) => {
@@ -460,7 +461,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
         {speechDebug ? (
           <p className="text-xs text-[var(--ink-soft)]">{speechDebug}</p>
         ) : null}
-        {voicePrefs.voiceMuted ? <p className="voice-heard">Voice is muted in Settings</p> : null}
+        {voicePrefs.voiceMuted ? <p className="voice-heard">Voice is muted</p> : null}
         {!voicePrefs.voiceMuted && spokenVoice ? (
           <p className="voice-heard">Speaking as {spokenVoice}</p>
         ) : null}
@@ -484,9 +485,21 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
             Close
           </button>
         </div>
-        <button type="button" className="hw-keep voice-stop" onClick={haltSpeech}>
-          Stop speaking
-        </button>
+        <div className="voice-type">
+          <button type="button" className="hw-keep voice-stop" onClick={haltSpeech}>
+            Stop speaking
+          </button>
+          <button
+            type="button"
+            className="hw-keep"
+            onClick={() => {
+              if (!voicePrefs.voiceMuted) haltSpeech();
+              updatePreferences({ voiceMuted: !voicePrefs.voiceMuted });
+            }}
+          >
+            {voicePrefs.voiceMuted ? "Unmute" : "Mute"}
+          </button>
+        </div>
       </div>
     </div>
   );

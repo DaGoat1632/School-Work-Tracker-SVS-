@@ -1,10 +1,9 @@
-import { spawn } from "child_process";
-import { mkdtemp, readFile, rm } from "fs/promises";
-import { tmpdir } from "os";
-import { join } from "path";
 import { NextResponse } from "next/server";
+import { allowGrokVoice } from "@/lib/grokVoice";
 
 export const runtime = "nodejs";
+
+const XAI_TTS_URLS = ["https://api.grok.com/v1/tts", "https://api.x.ai/v1/tts"];
 
 function spokenText(value: unknown): string {
   return String(value ?? "")
@@ -14,68 +13,71 @@ function spokenText(value: unknown): string {
     .slice(0, 400);
 }
 
-const SAY_VOICES = ["Leo", "Samantha", "Karen", "Moira", "Victoria", "Allison"];
-
-function spokenVoice(value: unknown): string {
-  const wanted = String(value ?? "").trim();
-  if (wanted && SAY_VOICES.some((name) => wanted.toLowerCase().includes(name.toLowerCase()))) {
-    const match = SAY_VOICES.find((name) => wanted.toLowerCase().includes(name.toLowerCase()));
-    return match || "Leo";
-  }
-  if (/^[A-Za-z][A-Za-z0-9 .()-]{0,60}$/.test(wanted)) {
-    return wanted.split("(")[0].trim() || "Leo";
-  }
-  return "Leo";
+function spokenSpeed(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 1;
+  return Math.min(1.5, Math.max(0.7, n));
 }
 
-function runSay(file: string, text: string, voice: string) {
-  return new Promise<void>((resolve, reject) => {
-    const child = spawn("say", ["-v", voice, "-o", file, "--data-format=LEI16@22050", text], {
-      stdio: "ignore",
-    });
-    child.on("error", reject);
-    child.on("exit", (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`say exited ${code}`));
-    });
+async function grokSpeech(text: string, voiceId: string, speed: number, key: string): Promise<Response | null> {
+  const body = JSON.stringify({
+    text,
+    voice_id: voiceId,
+    language: "en",
+    speed,
+    output_format: {
+      codec: "mp3",
+      sample_rate: 24000,
+      bit_rate: 128000,
+    },
   });
+  for (const url of XAI_TTS_URLS) {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body,
+      });
+      if (response.ok) return response;
+    } catch {
+      // Try the next documented host.
+    }
+  }
+  return null;
 }
 
 export async function POST(request: Request) {
-  let body: { text?: string; voice?: string };
+  let payload: { text?: string; rate?: number; voice?: string };
   try {
-    body = (await request.json()) as { text?: string; voice?: string };
+    payload = (await request.json()) as { text?: string; rate?: number; voice?: string };
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
 
-  const text = spokenText(body.text);
+  const text = spokenText(payload.text);
   if (!text) return NextResponse.json({ error: "empty" }, { status: 400 });
-  if (process.platform !== "darwin") {
-    return NextResponse.json({ error: "no_tts" }, { status: 501 });
+
+  const key = process.env.XAI_API_KEY;
+  if (!key) {
+    return NextResponse.json({ error: "missing_key" }, { status: 501 });
   }
 
-  const dir = await mkdtemp(join(tmpdir(), "schedi-say-"));
-  const file = join(dir, "speech.wav");
-  try {
-    const voice = spokenVoice(body.voice);
-    try {
-      await runSay(file, text, voice);
-    } catch (error) {
-      if (voice === "Samantha") throw error;
-      await runSay(file, text, "Samantha");
-    }
-    const bytes = await readFile(file);
-    return new Response(bytes, {
-      headers: {
-        "Content-Type": "audio/wav",
-        "Cache-Control": "no-store",
-      },
-    });
-  } catch (error) {
-    console.error(error);
-    return NextResponse.json({ error: "say_failed" }, { status: 500 });
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  const voice = allowGrokVoice(payload.voice);
+  const upstream = await grokSpeech(text, voice, spokenSpeed(payload.rate), key);
+  if (!upstream) {
+    return NextResponse.json({ error: "tts_failed" }, { status: 502 });
   }
+
+  const bytes = await upstream.arrayBuffer();
+  const type = upstream.headers.get("content-type") || "audio/mpeg";
+  return new Response(bytes, {
+    headers: {
+      "Content-Type": type,
+      "Cache-Control": "no-store",
+      "X-Schedi-Voice": voice,
+    },
+  });
 }

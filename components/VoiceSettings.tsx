@@ -1,82 +1,66 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import {
   DEFAULT_VOICE_RATE,
-  englishVoices,
-  pickDefaultVoice,
-  resolveVoice,
   speakText,
   unlockAudio,
-  waitForVoices,
   VOICE_PREVIEW_LINE,
   VOICE_RATE_MAX,
   VOICE_RATE_MIN,
 } from "@/lib/speech";
+import { GROK_VOICES, allowGrokVoice } from "@/lib/grokVoice";
 import { useStore } from "@/lib/store";
 
 export function VoiceSettings() {
   const { state, updatePreferences } = useStore();
   const prefs = state.preferences;
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [previewing, setPreviewing] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    function apply(list: SpeechSynthesisVoice[]) {
-      if (!cancelled) setVoices(englishVoices(list));
-    }
-    void waitForVoices().then(apply);
-    if (typeof window === "undefined" || !window.speechSynthesis) return;
-    const onChange = () => apply(window.speechSynthesis.getVoices());
-    window.speechSynthesis.addEventListener("voiceschanged", onChange);
-    return () => {
-      cancelled = true;
-      window.speechSynthesis.removeEventListener("voiceschanged", onChange);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!voices.length || !prefs.voiceURI) return;
-    const saved = voices.find((voice) => voice.voiceURI === prefs.voiceURI);
-    if (saved && /^(alex|fred|samantha)\b/i.test(saved.name)) {
-      const recommended = pickDefaultVoice(voices);
-      if (recommended && recommended.voiceURI !== prefs.voiceURI) {
-        updatePreferences({ voiceURI: recommended.voiceURI });
-      }
-    }
-  }, [voices, prefs.voiceURI, updatePreferences]);
-
-  const selected = useMemo(() => resolveVoice(voices, prefs.voiceURI), [voices, prefs.voiceURI]);
-  const selectValue = selected?.voiceURI ?? "";
+  const selected = allowGrokVoice(prefs.grokVoice);
+  const [previewing, setPreviewing] = useState<string | null>(null);
 
   return (
     <section className="card p-5" style={{ gridColumn: "1 / -1" }}>
       <h2 className="text-lg">Voice</h2>
       <p className="mt-1 text-sm text-[var(--ink-soft)]">
-        Schedi uses Leo when that voice is on this device. Preview it here, then save your pick.
+        Schedi speaks with Grok. Preview a voice, then tap it to save. If Grok cannot play, it uses a voice on this
+        device.
       </p>
-      <div className="grid-form mt-4">
-        <label className="field" style={{ gridColumn: "1 / -1" }}>
-          English voices on this device
-          <select
-            value={selectValue}
-            disabled={voices.length === 0}
-            onChange={(event) => updatePreferences({ voiceURI: event.target.value })}
-          >
-            {voices.length === 0 ? (
-              <option value="">No English voices found</option>
-            ) : (
-              voices.map((voice) => (
-                <option key={voice.voiceURI} value={voice.voiceURI}>
+      <div className="voice-picks mt-4">
+        {GROK_VOICES.map((voice) => {
+          const on = selected === voice.id;
+          return (
+            <div key={voice.id} className={`voice-pick ${on ? "on" : ""}`}>
+              <button
+                type="button"
+                className="voice-pick-main"
+                onClick={() => updatePreferences({ grokVoice: voice.id })}
+              >
+                <span className="voice-pick-name">
                   {voice.name}
-                  {pickDefaultVoice(voices)?.voiceURI === voice.voiceURI ? " (recommended)" : ""}
-                  {voice.lang ? ` · ${voice.lang}` : ""}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
+                  {voice.id === "rex" ? " (default)" : ""}
+                </span>
+                <span className="voice-pick-desc">{voice.description}</span>
+              </button>
+              <button
+                type="button"
+                className="btn work"
+                disabled={previewing != null}
+                onClick={() => {
+                  unlockAudio();
+                  setPreviewing(voice.id);
+                  void speakText(VOICE_PREVIEW_LINE, {
+                    rate: prefs.voiceRate || DEFAULT_VOICE_RATE,
+                    grokVoice: voice.id,
+                  }).finally(() => setPreviewing(null));
+                }}
+              >
+                {previewing === voice.id ? "Playing…" : "Preview"}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="grid-form mt-4">
         <label className="field" style={{ gridColumn: "1 / -1" }}>
           Speed {prefs.voiceRate.toFixed(2)}
           <input
@@ -96,22 +80,6 @@ export function VoiceSettings() {
           />
           Mute voice
         </label>
-        <button
-          type="button"
-          className="btn work"
-          disabled={previewing}
-          onClick={() => {
-            unlockAudio();
-            setPreviewing(true);
-            void speakText(VOICE_PREVIEW_LINE, {
-              voiceURI: selectValue || prefs.voiceURI,
-              rate: prefs.voiceRate || DEFAULT_VOICE_RATE,
-              voiceName: selected?.name,
-            }).finally(() => setPreviewing(false));
-          }}
-        >
-          {previewing ? "Playing…" : "Preview"}
-        </button>
       </div>
     </section>
   );
