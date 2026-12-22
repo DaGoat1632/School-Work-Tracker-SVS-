@@ -2,7 +2,7 @@ import { formatClockRange, formatHoursShort } from "./format";
 import {
   calculateFreeTime,
   createTaskPlan,
-  occupanciesForEvent,
+  occupanciesForEventsOnDay,
   scheduleRank,
 } from "./planning";
 import { isExamTask, nightBeforeKey, STUDY_EVENING } from "./freeWindows";
@@ -198,12 +198,13 @@ function openStudyBusy(state: AppState, day: Date) {
 
 /** Busy blocks that start 30 minutes before an activity so free time stops then. */
 function paddedBusy(state: AppState, day: Date) {
-  const events = eventsOnDay(state, day).flatMap((event) => {
-    const eventStart = minOf(event.startTime);
-    return occupanciesForEvent(event, day).map((span) => ({
+  const events = occupanciesForEventsOnDay(state.events, day).map((span) => {
+    const event = state.events.find((item) => item.id === span.id);
+    const eventStart = event ? minOf(event.startTime) : span.startMin;
+    return {
       startMin: Math.min(span.startMin, eventStart - PREP_BEFORE_ACTIVITY),
       endMin: span.endMin,
-    }));
+    };
   });
   const study = openStudyBusy(state, day).map((span) => ({
     startMin: span.startMin - PREP_BEFORE_ACTIVITY,

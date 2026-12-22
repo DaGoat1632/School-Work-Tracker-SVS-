@@ -37,28 +37,24 @@ function barClass(row: DayScheduleRow): string {
 }
 
 function hasTravel(row: DayScheduleRow) {
-  return Boolean(row.travelBefore || row.travelAfter);
+  return Boolean(row.travelBefore?.mapsUrl);
 }
 
 function TravelLegs({ row }: { row: DayScheduleRow }) {
+  const travel = row.travelBefore;
   return (
     <ul className="schedule-legs">
-      {row.travelBefore && row.start != null && (
+      {travel?.mapsUrl && row.start != null && (
         <li>
-          <span>Travel before</span>
-          <span>{formatClockRange(row.travelBefore.startMin, row.travelBefore.endMin)}</span>
+          <a className="day-travel" href={travel.mapsUrl} target="_blank" rel="noreferrer">
+            check travel time
+          </a>
         </li>
       )}
       {row.start != null && row.end != null && (
         <li>
           <span>{row.title}</span>
           <span>{formatClockRange(row.start, row.end)}</span>
-        </li>
-      )}
-      {row.travelAfter && (
-        <li>
-          <span>Travel after</span>
-          <span>{formatClockRange(row.travelAfter.startMin, row.travelAfter.endMin)}</span>
         </li>
       )}
     </ul>
@@ -98,12 +94,11 @@ export function ScheduleRows({
         const time =
           row.start != null && row.end != null ? formatClockRange(row.start, row.end) : "";
         const detail =
-          row.detail ??
-          (row.kind === "free" && row.start != null && row.end != null
+          row.kind === "free" && row.start != null && row.end != null
             ? hoursPhrase(row.end - row.start)
             : time
               ? `until ${time.split(" – ")[1] ?? ""}`
-              : undefined);
+              : undefined;
 
         if (layout === "home") {
           if (expandable) {
@@ -113,14 +108,13 @@ export function ScheduleRows({
                   type="button"
                   className="schedule-row-btn"
                   aria-expanded={open}
-                  aria-label={`${row.title}, ${row.detail ?? "travel details"}`}
+                  aria-label={`${row.title}, travel details`}
                   onClick={() => toggle(row.id)}
                 >
                   <span className={`bar ${barClass(row)}`} />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm">{row.title}</p>
                     <p className="text-xs text-[var(--ink-soft)]">{time}</p>
-                    {row.detail && <p className="text-xs text-[var(--ink-soft)]">{row.detail}</p>}
                   </div>
                   <Chevron open={open} />
                 </button>
@@ -135,6 +129,7 @@ export function ScheduleRows({
               <div className="min-w-0 flex-1">
                 <p className="text-sm">{row.title}</p>
                 <p className="text-xs text-[var(--ink-soft)]">{time}</p>
+                {row.travelHint ? <p className="day-travel-hint">{row.travelHint}</p> : null}
               </div>
             </li>
           );
@@ -147,14 +142,13 @@ export function ScheduleRows({
                 type="button"
                 className="week-block week-block-btn"
                 aria-expanded={open}
-                aria-label={`${row.title}, ${row.detail ?? "travel details"}`}
+                aria-label={`${row.title}, travel details`}
                 onClick={() => toggle(row.id)}
               >
                 <span className="week-time">{time}</span>
                 <span className={`bar ${barClass(row)}`} />
                 <div>
                   <p className="week-name">{row.title}</p>
-                  {row.detail && <p className="week-detail">{row.detail}</p>}
                 </div>
                 <Chevron open={open} />
               </button>
@@ -170,7 +164,11 @@ export function ScheduleRows({
             <span className={`bar ${barClass(row)}`} />
             <div>
               <p className="week-name">{row.title}</p>
-              <p className="week-detail">{detail}</p>
+              {row.travelHint ? (
+                <p className="day-travel-hint">{row.travelHint}</p>
+              ) : (
+                <p className="week-detail">{detail}</p>
+              )}
             </div>
           </li>
         );

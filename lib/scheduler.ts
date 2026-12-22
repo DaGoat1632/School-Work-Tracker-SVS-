@@ -9,18 +9,17 @@ import type {
 } from "./types";
 import { remainingMinutes } from "./studySessions";
 import { recommendWindow } from "./planning";
+import { eventBusySpan, eventsOnDaySorted } from "./travel";
 import {
   addDays,
   addMinutes,
   combineDateAndTime,
   hoursUntil,
   isWeekend,
-  minutesFromMidnight,
   sameDay,
   startOfDay,
   toISODate,
   uid,
-  weekday,
 } from "./time";
 
 type Interval = { start: number; end: number };
@@ -57,22 +56,12 @@ export function taskPriority(
   return tightness * deadlineBoost * difficultyWeight(task.difficulty) * typeWeight(task.type);
 }
 
-function eventsForDay(events: FixedEvent[], day: Date): FixedEvent[] {
-  const dateKey = toISODate(day);
-  const dow = weekday(day);
-  return events.filter((event) => {
-    if (event.specificDate) return event.specificDate === dateKey;
-    return event.daysOfWeek.includes(dow);
-  });
-}
-
 function busyIntervals(events: FixedEvent[], day: Date): Interval[] {
-  return eventsForDay(events, day)
-    .map((event) => {
-      const start =
-        minutesFromMidnight(event.startTime) - event.travelMinutesBefore;
-      const end = minutesFromMidnight(event.endTime) + event.travelMinutesAfter;
-      return { start: Math.max(0, start), end: Math.min(24 * 60, end) };
+  const matching = eventsOnDaySorted(events, day);
+  return matching
+    .map((event, index) => {
+      const span = eventBusySpan(event, matching[index - 1]);
+      return { start: span.start, end: Math.min(24 * 60, span.end) };
     })
     .filter((interval) => interval.end > interval.start)
     .sort((a, b) => a.start - b.start);

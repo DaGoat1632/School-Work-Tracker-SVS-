@@ -1,8 +1,10 @@
 "use client";
 
+import { TypeIcon } from "@/components/TypeIcon";
 import { generatePlanningNotifications } from "@/lib/planning";
 import { studySessionReminders } from "@/lib/studyReminders";
 import { useStore } from "@/lib/store";
+import { glyphIcon, reminderGlyph } from "@/lib/typeIcons";
 
 function calm(text: string): string {
   try {
@@ -33,7 +35,12 @@ export default function RemindersPage() {
       {notes.map((note) => (
         <li key={note.id} className="card p-4">
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="icon-row flex-1">
+              <TypeIcon
+                kind={reminderGlyph(note.kind).kind}
+                icon={glyphIcon(reminderGlyph(note.kind).glyph)}
+              />
+              <div className="min-w-0">
               <p className="chip mb-2">
                 {note.urgency === "urgent"
                   ? "Urgent"
@@ -43,6 +50,7 @@ export default function RemindersPage() {
               </p>
               <p className="text-sm">{calm(note.title)}</p>
               <p className="mt-1 text-xs text-[var(--ink-soft)]">{calm(note.message)}</p>
+              </div>
             </div>
             <button
               type="button"

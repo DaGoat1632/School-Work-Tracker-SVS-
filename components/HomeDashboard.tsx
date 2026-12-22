@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { IconClock, IconFlame, IconGauge, IconListCheck } from "@tabler/icons-react";
 import { ScheduleEventCard } from "@/components/DayColumn";
+import { TypeIcon } from "@/components/TypeIcon";
 import {
   homeConflicts,
   homeLoad,
@@ -13,6 +15,7 @@ import {
 import { listDayOverlaps, scheduleForHome } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
 import { toISODate } from "@/lib/time";
+import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 export function HomeDashboard() {
   const { state } = useStore();
@@ -33,21 +36,33 @@ export function HomeDashboard() {
     <div className="space-y-4">
       <section className="stat-grid">
         <article className="card stat-card p-4">
-          <p className="label">Free tonight</p>
+          <p className="label icon-row">
+            <TypeIcon kind="free" icon={IconClock} />
+            Free tonight
+          </p>
           <p className="value">{tonight.hoursLabel}</p>
           <p className="range">{tonight.rangeLabel}</p>
         </article>
         <article className="card stat-card p-4">
-          <p className="label">Tasks this week</p>
+          <p className="label icon-row">
+            <TypeIcon kind="homework" icon={IconListCheck} />
+            Tasks this week
+          </p>
           <p className="value">{tasks.count}</p>
           <p className="hint">{tasks.urgent} urgent</p>
         </article>
         <article className="card stat-card p-4">
-          <p className="label">Week load</p>
+          <p className="label icon-row">
+            <TypeIcon kind="study" icon={IconGauge} />
+            Week load
+          </p>
           <p className="value">{load.label}</p>
         </article>
         <article className="card stat-card p-4">
-          <p className="label">Streak</p>
+          <p className="label icon-row">
+            <TypeIcon kind="sport" icon={IconFlame} />
+            Streak
+          </p>
           <p className="value">
             {streak} {streak === 1 ? "day" : "days"}
           </p>
@@ -88,6 +103,10 @@ export function HomeDashboard() {
             <ul className="space-y-3">
               {deadlines.map((row) => (
                 <li key={row.task.id} className="flex items-start gap-3">
+                  <TypeIcon
+                    kind={homeworkTypeGlyph(row.task).kind}
+                    icon={glyphIcon(homeworkTypeGlyph(row.task).glyph)}
+                  />
                   <span
                     className={`dot mt-1.5 ${
                       row.pastDue ? "soon" : row.badge === "Urgent" ? "urgent" : row.badge === "Soon" ? "soon" : "ok"

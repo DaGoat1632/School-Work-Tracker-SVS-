@@ -1,11 +1,13 @@
 "use client";
 
+import { TypeIcon } from "@/components/TypeIcon";
 import { formatClock, formatClockRange, formatDuration, toTimeInput } from "@/lib/format";
 import { TASK_TYPES } from "@/lib/labels";
 import { freeMinutesLabel } from "@/lib/overview";
 import { listDayOverlaps, scheduleForWeekPanel, type DayScheduleRow } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
 import { formatWeekday, toISODate } from "@/lib/time";
+import { glyphIcon, scheduleRowTypeGlyph } from "@/lib/typeIcons";
 
 function toneClass(row: DayScheduleRow): string {
   if (row.kind === "due") return "risk";
@@ -52,35 +54,57 @@ export function ScheduleEventCard({
   const title =
     row.kind === "study" ? (task?.title ?? row.title.replace(/^Study:\s*/, "")) : row.title;
   const done = Boolean(row.completed);
+  const visual = scheduleRowTypeGlyph(row, task);
+  const travelIcon = glyphIcon("bus");
+  const travel = row.travelBefore;
 
   return (
     <div>
-      {row.travelBefore && <p className="day-travel">Travel · {row.travelBefore.minutes} min</p>}
+      {travel?.mapsUrl ? (
+        <a
+          className="day-travel"
+          href={travel.mapsUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <TypeIcon kind="travel" icon={travelIcon} />
+          check travel time
+        </a>
+      ) : row.travelHint ? (
+        <p className="day-travel-hint">{row.travelHint}</p>
+      ) : null}
       <div className={`day-card ${toneClass(row)} ${done ? "done" : ""} ${conflict ? "conflict" : ""}`}>
-        {row.kind === "study" && (task?.type === "test" || task?.type === "quiz") && (
-          <p className="day-card-badge">{task.type === "quiz" ? "Quiz" : "Test"}</p>
-        )}
-        <p className="day-card-title">{title}</p>
-        {time ? <p className="day-card-time">{time}</p> : null}
-        <p className="day-card-meta">
-          {typeLabel}
-          {minutes > 0 ? ` · ${formatDuration(minutes)}` : ""}
-          {conflict ? " · conflict" : ""}
-        </p>
-        {row.kind === "study" && row.sessionId && !row.taskCompleted && (
-          <button
-            type="button"
-            className="day-card-done"
-            aria-label={done ? `Mark ${title} not done` : `Mark ${title} done`}
-            aria-pressed={done}
-            onClick={() => clickSessionDone(row.sessionId!)}
-          >
-            <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
-            Done
-          </button>
-        )}
+        <div className="day-card-inner">
+          <TypeIcon
+            kind={conflict ? "conflict" : visual.kind}
+            icon={glyphIcon(conflict ? "alert-triangle" : visual.glyph)}
+          />
+          <div className="day-card-body">
+            {row.kind === "study" && (task?.type === "test" || task?.type === "quiz") && (
+              <p className="day-card-badge">{task.type === "quiz" ? "Quiz" : "Test"}</p>
+            )}
+            <p className="day-card-title">{title}</p>
+            {time ? <p className="day-card-time">{time}</p> : null}
+            <p className="day-card-meta">
+              {typeLabel}
+              {minutes > 0 ? ` · ${formatDuration(minutes)}` : ""}
+              {conflict ? " · conflict" : ""}
+            </p>
+            {row.kind === "study" && row.sessionId && !row.taskCompleted && (
+              <button
+                type="button"
+                className="day-card-done"
+                aria-label={done ? `Mark ${title} not done` : `Mark ${title} done`}
+                aria-pressed={done}
+                onClick={() => clickSessionDone(row.sessionId!)}
+              >
+                <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
+                Done
+              </button>
+            )}
+          </div>
+        </div>
       </div>
-      {row.travelAfter && <p className="day-travel">Travel · {row.travelAfter.minutes} min</p>}
     </div>
   );
 }

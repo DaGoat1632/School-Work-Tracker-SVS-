@@ -32,8 +32,8 @@ export function EventForm({
   const [endTime, setEndTime] = useState("18:00");
   const [daysOfWeek, setDaysOfWeek] = useState<number[]>([2, 4]);
   const [specificDate, setSpecificDate] = useState("");
+  const [location, setLocation] = useState("");
   const [travelMinutesBefore, setTravelMinutesBefore] = useState(15);
-  const [travelMinutesAfter, setTravelMinutesAfter] = useState(15);
   const [saved, setSaved] = useState(false);
   const [conflictOpen, setConflictOpen] = useState(false);
 
@@ -45,8 +45,9 @@ export function EventForm({
       endTime,
       daysOfWeek: specificDate ? [] : daysOfWeek,
       specificDate: specificDate || undefined,
+      location: location.trim(),
       travelMinutesBefore,
-      travelMinutesAfter,
+      travelMinutesAfter: 0,
     }),
     [
       title,
@@ -56,8 +57,8 @@ export function EventForm({
       endTime,
       specificDate,
       daysOfWeek,
+      location,
       travelMinutesBefore,
-      travelMinutesAfter,
     ],
   );
 
@@ -195,25 +196,22 @@ export function EventForm({
             required
           />
         </label>
+        <label className="field" style={{ gridColumn: "1 / -1" }}>
+          Location
+          <input
+            value={location}
+            onChange={(event) => setLocation(event.target.value)}
+            placeholder="Address or Google Maps link"
+          />
+        </label>
         <label className="field">
-          Travel before (min)
+          Travel here (min)
           <input
             type="number"
             min={0}
             value={travelMinutesBefore}
             onChange={(event) =>
               setTravelMinutesBefore(Number(event.target.value))
-            }
-          />
-        </label>
-        <label className="field">
-          Travel after (min)
-          <input
-            type="number"
-            min={0}
-            value={travelMinutesAfter}
-            onChange={(event) =>
-              setTravelMinutesAfter(Number(event.target.value))
             }
           />
         </label>

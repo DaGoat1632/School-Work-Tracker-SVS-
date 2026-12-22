@@ -1,10 +1,12 @@
 "use client";
 
 import { ActivityTypeNav } from "@/components/ActivityTypeNav";
+import { TypeIcon } from "@/components/TypeIcon";
 import { formatClock } from "@/lib/format";
 import { EVENT_CATEGORIES } from "@/lib/labels";
 import { useStore } from "@/lib/store";
 import { DAYS_MON_FIRST, formatWeekdayLong, weekdayName } from "@/lib/time";
+import { activityTypeGlyph, glyphIcon } from "@/lib/typeIcons";
 
 export default function ActivitiesPage() {
   const { state, removeEvent } = useStore();
@@ -20,11 +22,17 @@ export default function ActivitiesPage() {
       {state.events.map((event) => (
         <article key={event.id} className="card p-4">
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="icon-row flex-1">
+              <TypeIcon
+                kind={activityTypeGlyph(event.title, event.category).kind}
+                icon={glyphIcon(activityTypeGlyph(event.title, event.category).glyph)}
+              />
+              <div className="min-w-0">
               <p className="text-sm">{event.title}</p>
               <p className="mt-1 text-xs text-[var(--ink-soft)]">
                 {EVENT_CATEGORIES.find((item) => item.value === event.category)?.label} ·{" "}
                 {formatClock(event.startTime)} – {formatClock(event.endTime)}
+                {event.location ? ` · ${event.location}` : ""}
                 {event.specificDate
                   ? ` · ${String(event.specificDate).slice(0, 10)}`
                   : event.daysOfWeek?.length
@@ -38,6 +46,7 @@ export default function ActivitiesPage() {
                         .join(", ")}`
                     : ""}
               </p>
+              </div>
             </div>
             <button className="btn ghost" type="button" onClick={() => removeEvent(event.id)}>
               Remove

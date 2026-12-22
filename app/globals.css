@@ -160,6 +160,10 @@ textarea {
   gap: 8px;
 }
 
+.voice-stop {
+  width: 100%;
+}
+
 .voice-heard {
   margin: 0;
   color: var(--ink-soft);
@@ -231,6 +235,65 @@ textarea {
 .stat-card .label {
   color: var(--ink-soft);
   font-size: 0.78rem;
+}
+
+.icon-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.type-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.type-icon-school {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.type-icon-sport {
+  background: var(--orange-fill);
+  color: var(--orange);
+}
+
+.type-icon-club {
+  background: #efe8f8;
+  color: var(--club);
+}
+
+.type-icon-study,
+.type-icon-homework,
+.type-icon-test {
+  background: #faeeda;
+  color: #b45309;
+}
+
+.type-icon-free {
+  background: #e7f7f1;
+  color: #0f6b4c;
+}
+
+.type-icon-due,
+.type-icon-conflict,
+.type-icon-pastdue {
+  background: var(--urgent-bg);
+  color: var(--conflict);
+}
+
+.type-icon-travel {
+  background: #f4e8de;
+  color: #5c4033;
+}
+
+.type-icon-done {
+  background: var(--ok);
+  color: #ffffff;
 }
 
 .stat-card .value {
@@ -1562,16 +1625,94 @@ textarea {
 }
 
 .day-travel {
-  margin: 0;
-  padding: 2px 2px 4px;
+  margin: 0 0 4px;
+  padding: 4px 8px;
   color: var(--ink-soft);
   font-size: 0.68rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  text-decoration: none;
+}
+
+a.day-travel {
+  color: var(--orange);
+  background: var(--orange-fill);
+  border: 0.5px solid var(--orange-border);
+  border-radius: 8px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+a.day-travel:hover,
+a.day-travel:focus-visible {
+  color: var(--orange);
+  text-decoration: underline;
+}
+
+.day-travel-hint {
+  margin: 0 0 4px;
+  padding: 4px 8px;
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  line-height: 1.35;
+  max-width: 100%;
 }
 
 .day-card {
   border-radius: 12px;
   padding: 0.7rem 0.7rem 0.65rem;
   color: #fff7f0;
+}
+
+.day-card-inner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.day-card-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.day-card.school .type-icon,
+.day-card.travel .type-icon {
+  background: #f8ece2;
+  color: #5c4033;
+}
+
+.day-card.sport .type-icon {
+  background: #ffd2b3;
+  color: #7a2a00;
+}
+
+.day-card.club .type-icon {
+  background: #c9c4f4;
+  color: #2f2a78;
+}
+
+.day-card.homework .type-icon {
+  background: #f8d59a;
+  color: #7a4308;
+}
+
+.day-card.risk .type-icon {
+  background: #f5b0af;
+  color: #8b1a19;
+}
+
+.day-card.free .type-icon {
+  background: #8fd4bd;
+  color: #0d4f3a;
+}
+
+.day-card.done .type-icon {
+  background: var(--ok);
+  color: #ffffff;
 }
 
 .day-card.school,
