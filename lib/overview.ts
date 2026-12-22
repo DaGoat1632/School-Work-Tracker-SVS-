@@ -1,8 +1,7 @@
-import { formatClockRange, formatHoursShort } from "./format";
+import { formatClockRange, formatHoursMinutes, formatHoursShort } from "./format";
 import {
   calculateFreeTime,
   createTaskPlan,
-  scheduleRank,
 } from "./planning";
 import { isExamTask, nightBeforeKey } from "./freeWindows";
 import { weekLoad } from "./plan";
@@ -103,6 +102,13 @@ export function dueDayWord(iso: string, now = new Date()): string {
   return formatWeekdayLong(weekday(new Date(iso)));
 }
 
+export function dueInLabel(iso: string, now = new Date()): string {
+  const diff = Math.round((startOfDay(new Date(iso)).getTime() - startOfDay(now).getTime()) / 86_400_000);
+  if (diff <= 0) return "today";
+  if (diff === 1) return "tomorrow";
+  return `in ${diff} days`;
+}
+
 function eventDateKey(value?: string) {
   return (value ?? "").slice(0, 10);
 }
@@ -156,48 +162,28 @@ export function tonightWindow(state: AppState, now = new Date()) {
     endMin: EVENING_END,
     minutes: 0,
   };
-  const rangeLabel = free.length
-    ? free.map((span) => formatClockRange(span.startMin, span.endMin)).join(" or ")
-    : formatClockRange(EVENING_START, EVENING_END);
-  const scheduledIds = new Set(
-    (state.studySessions ?? [])
-      .filter((session) => !session.skipped)
-      .map((session) => session.taskId),
-  );
-  const stillOpen = (task: Task) =>
-    !task.completed &&
-    !scheduledIds.has(task.id) &&
-    !task.planAddedToSchedule &&
-    remainingMinutes(task, state.studySessions ?? []) > 0;
-  const examEve = examsMissingEveReview(state, now)[0];
-  const upcomingTest = [...state.tasks]
-    .filter((task) => stillOpen(task) && isExamTask(task))
+  const rangeLabels = free.length
+    ? free.map((span) => formatClockRange(span.startMin, span.endMin))
+    : [formatClockRange(EVENING_START, EVENING_END)];
+  const rangeLabel = rangeLabels.join(" or ");
+  const upcoming = [...state.tasks]
+    .filter(
+      (task) =>
+        !task.completed &&
+        !isPastDue(task.dueAt, now) &&
+        remainingMinutes(task, state.studySessions ?? []) > 0,
+    )
     .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())[0];
-  const unscheduled = [...state.tasks]
-    .filter(stillOpen)
-    .sort((a, b) => {
-      const rank = scheduleRank(a, now, state) - scheduleRank(b, now, state);
-      if (rank !== 0) return rank;
-      return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
-    })[0];
-  const examKind = (task: Task) =>
-    task.type === "quiz" || /\bquiz\b/i.test(task.title) ? "quiz" : "test";
-  const todayKey = toISODate(now);
-  const heroLine = examEve
-    ? nightBeforeKey(examEve.dueAt) === todayKey
-      ? `${examKind(examEve) === "quiz" ? "Quiz" : "Test"} tomorrow — review ${examEve.title} tonight so you're ready.`
-      : `${examEve.title} is ${dueDayWord(examEve.dueAt, now)} — the day before has no study slot. Plan a short review so you're ready.`
-    : upcomingTest
-      ? `Consider using your free time for your upcoming ${examKind(upcomingTest)} — ${upcomingTest.title}.`
-      : unscheduled
-        ? `Use it for ${unscheduled.title} — due ${dueDayWord(unscheduled.dueAt, now)}`
-        : "Great time to get ahead";
+  const heroLine = upcoming
+    ? `Use it for ${upcoming.title} — due ${dueInLabel(upcoming.dueAt, now)}`
+    : "Nothing due soon";
   return {
     startMin: longest.startMin,
     endMin: longest.endMin,
     minutes: total,
-    hoursLabel: hoursNice(total),
+    hoursLabel: formatHoursMinutes(total),
     rangeLabel,
+    rangeLabels,
     heroLine,
   };
 }

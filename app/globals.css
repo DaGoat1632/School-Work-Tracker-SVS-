@@ -313,6 +313,10 @@ textarea {
   margin-top: 0.2rem;
   color: var(--orange);
   font-size: 0.78rem;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.35em;
+  row-gap: 0.1em;
 }
 
 .home-split {
@@ -352,7 +356,19 @@ textarea {
   margin: 0.35rem 0 0.2rem;
   font-size: 1.85rem;
   line-height: 1.2;
-  overflow-wrap: anywhere;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.4em;
+  row-gap: 0.1em;
+}
+
+.window-range {
+  white-space: nowrap;
+}
+
+.hero .window-range:not(:last-child)::after,
+.stat-card .range .window-range:not(:last-child)::after {
+  content: " or";
 }
 
 .hero-pill {
@@ -1288,6 +1304,13 @@ textarea {
 
   .workspace {
     margin-left: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .hero .window {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 

@@ -41,7 +41,13 @@ export function HomeDashboard() {
             Free tonight
           </p>
           <p className="value">{tonight.hoursLabel}</p>
-          <p className="range">{tonight.rangeLabel}</p>
+          <p className="range">
+            {tonight.rangeLabels.map((range) => (
+              <span key={range} className="window-range">
+                {range}
+              </span>
+            ))}
+          </p>
         </article>
         <article className="card stat-card p-4">
           <p className="label icon-row">
@@ -83,7 +89,13 @@ export function HomeDashboard() {
       <section className="hero">
         <div>
           <p className="kicker">You are free between :</p>
-          <p className="window">{tonight.rangeLabel}</p>
+          <p className="window">
+            {tonight.rangeLabels.map((range) => (
+              <span key={range} className="window-range">
+                {range}
+              </span>
+            ))}
+          </p>
           <p className="text-sm" style={{ opacity: 0.9 }}>
             {tonight.heroLine}
           </p>

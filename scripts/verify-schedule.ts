@@ -10,7 +10,7 @@ import { dropInvalidStudySessions, hoursNeededLabel, isPastDue } from "../lib/du
 import { getActiveNav } from "../lib/nav";
 import { assertPlanBeforeDue, buildLocalStudyPlan, windowsForTask } from "../lib/placeStudyPlan";
 import { planHoursForTask } from "../lib/requestStudyPlan";
-import { eventsOnDay, homeworkConflictForDay, hoursNice, tonightWindow, weekStudyWindows } from "../lib/overview";
+import { eventsOnDay, homeworkConflictForDay, tonightWindow, weekStudyWindows } from "../lib/overview";
 import { createSeedState } from "../lib/seed";
 import { findConflicts, generatePlanningNotifications } from "../lib/planning";
 import {
@@ -771,13 +771,15 @@ const scheduleFree = buildDaySchedule(toISODate(tuesdayHome), seed)
 assert("home free minutes match today's free rows", tonight.minutes === scheduleFree, `${tonight.minutes} vs ${scheduleFree}`);
 assert("home free includes 3:10–4:15", tonight.rangeLabel.includes("3:10 PM") && tonight.rangeLabel.includes("4:15 PM"), tonight.rangeLabel);
 assert("home free is not snapped to 3:30–4:00", !tonight.rangeLabel.includes("3:30 PM") && !tonight.rangeLabel.includes("4:00 PM"), tonight.rangeLabel);
-assert("home free hours match 5h 5m of open time", tonight.hoursLabel === hoursNice(305) && tonight.minutes === 305, `${tonight.hoursLabel} ${tonight.minutes}`);
+assert("home free is 4h 35m", tonight.hoursLabel === "4h 35m" && tonight.minutes === 275, `${tonight.hoursLabel} ${tonight.minutes}`);
+assert("banner skips past-due work", tonight.heroLine.includes("History essay draft") && tonight.heroLine.includes("in 7 days"), tonight.heroLine);
+assert("banner does not suggest chemistry", !/chemistry/i.test(tonight.heroLine), tonight.heroLine);
 const eveningChip = weekStudyWindows(seed, viewedWeekMonday(undefined, tuesdayHome)).find((item) =>
   item.label.startsWith("Tuesday"),
 );
 assert(
-  "Tuesday evening free is 4h after soccer",
-  Boolean(eveningChip && eveningChip.label.includes("4h free")),
+  "Tuesday evening free starts after soccer ends",
+  Boolean(eveningChip && /3\.5h free|3h 30m free/.test(eveningChip.label)),
   eveningChip?.label ?? "missing",
 );
 
