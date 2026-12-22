@@ -15,30 +15,42 @@ export function EventForm({
   defaultCategory = "sports",
   lockedCategory,
   titlePlaceholder = "Soccer, robotics, shift, family dinner...",
+  event,
+  onCancel,
+  onSaved,
 }: {
   heading?: string;
   blurb?: string;
   defaultCategory?: EventCategory;
   lockedCategory?: EventCategory;
   titlePlaceholder?: string;
+  event?: FixedEvent;
+  onCancel?: () => void;
+  onSaved?: () => void;
 }) {
-  const { addEvent, state } = useStore();
+  const { addEvent, updateEvent, state } = useStore();
   const router = useRouter();
-  const [title, setTitle] = useState("");
+  const editing = Boolean(event);
+  const [title, setTitle] = useState(event?.title ?? "");
   const [category, setCategory] = useState<EventCategory>(
-    lockedCategory ?? defaultCategory,
+    event?.category ?? lockedCategory ?? defaultCategory,
   );
-  const [startTime, setStartTime] = useState("16:30");
-  const [endTime, setEndTime] = useState("18:00");
-  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([2, 4]);
-  const [specificDate, setSpecificDate] = useState("");
-  const [location, setLocation] = useState("");
-  const [travelMinutesBefore, setTravelMinutesBefore] = useState(15);
+  const [startTime, setStartTime] = useState(event?.startTime ?? "16:30");
+  const [endTime, setEndTime] = useState(event?.endTime ?? "18:00");
+  const [daysOfWeek, setDaysOfWeek] = useState<number[]>(
+    event?.daysOfWeek?.length ? event.daysOfWeek : [2, 4],
+  );
+  const [specificDate, setSpecificDate] = useState((event?.specificDate ?? "").slice(0, 10));
+  const [location, setLocation] = useState(event?.location ?? "");
+  const [travelMinutesBefore, setTravelMinutesBefore] = useState(
+    event?.travelMinutesBefore ?? 15,
+  );
   const [saved, setSaved] = useState(false);
   const [conflictOpen, setConflictOpen] = useState(false);
 
-  const draft: Omit<FixedEvent, "id"> = useMemo(
+  const draft: Omit<FixedEvent, "id"> & { id?: string } = useMemo(
     () => ({
+      id: event?.id,
       title: title.trim() || "New activity",
       category: lockedCategory ?? category,
       startTime,
@@ -59,6 +71,7 @@ export function EventForm({
       daysOfWeek,
       location,
       travelMinutesBefore,
+      event?.id,
     ],
   );
 
@@ -84,10 +97,18 @@ export function EventForm({
   }
 
   function save() {
-    addEvent(draft);
+    const { id: _id, ...fields } = draft;
+    if (event) {
+      updateEvent(event.id, fields);
+      setConflictOpen(false);
+      onSaved?.();
+      return;
+    }
+    addEvent(fields);
     setTitle("");
     setSaved(true);
     setConflictOpen(false);
+    onSaved?.();
     router.push("/activities");
   }
 
@@ -110,129 +131,134 @@ export function EventForm({
 
   return (
     <div className="space-y-4">
-      <ActivityTypeNav />
-    <form className="card p-5" onSubmit={onSubmit}>
-      <h2 className="text-2xl">{heading}</h2>
-      <p className="mt-1 mb-4 text-sm text-[var(--ink-soft)]">{blurb}</p>
-      {(conflictOpen || liveConflicts.length > 0) && (
-        <div className="warn-card mb-4 whitespace-pre-line">
-          <strong>Time conflict</strong>
-          <div className="mt-2 space-y-2 text-sm text-[var(--ink-soft)]">
-            {(conflictOpen ? liveConflicts : liveConflicts.slice(0, 2)).map(
-              (hit) => (
-                <p key={`${hit.dateKey}-${hit.right.id}`}>
-                  {formatConflictMessage(hit)}
-                </p>
-              ),
+      {editing ? null : <ActivityTypeNav />}
+      <form className="card p-5" onSubmit={onSubmit}>
+        <h2 className="text-2xl">{heading}</h2>
+        <p className="mt-1 mb-4 text-sm text-[var(--ink-soft)]">{blurb}</p>
+        {(conflictOpen || liveConflicts.length > 0) && (
+          <div className="warn-card mb-4 whitespace-pre-line">
+            <strong>Time conflict</strong>
+            <div className="mt-2 space-y-2 text-sm text-[var(--ink-soft)]">
+              {(conflictOpen ? liveConflicts : liveConflicts.slice(0, 2)).map(
+                (hit) => (
+                  <p key={`${hit.dateKey}-${hit.right.id}`}>
+                    {formatConflictMessage(hit)}
+                  </p>
+                ),
+              )}
+            </div>
+            <p className="mt-2 text-sm">Existing activities were not changed.</p>
+            {conflictOpen && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => setConflictOpen(false)}
+                >
+                  Edit time
+                </button>
+                <button type="button" className="btn work" onClick={save}>
+                  Keep anyway
+                </button>
+              </div>
             )}
           </div>
-          <p className="mt-2 text-sm">Existing activities were not changed.</p>
-          {conflictOpen && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => setConflictOpen(false)}
+        )}
+        <div className="grid-form">
+          <label className="field" style={{ gridColumn: "1 / -1" }}>
+            Title
+            <input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder={titlePlaceholder}
+              required
+            />
+          </label>
+          {!lockedCategory && (
+            <label className="field">
+              Category
+              <select
+                value={category}
+                onChange={(event) =>
+                  setCategory(event.target.value as EventCategory)
+                }
               >
-                Edit time
-              </button>
-              <button type="button" className="btn work" onClick={save}>
-                Keep anyway
-              </button>
-            </div>
+                {EVENT_CATEGORIES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="field">
+            One-off date
+            <input
+              type="date"
+              value={specificDate}
+              onChange={(event) => setSpecificDate(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            Starts
+            <input
+              type="time"
+              value={startTime}
+              onChange={(event) => setStartTime(event.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            Ends
+            <input
+              type="time"
+              value={endTime}
+              onChange={(event) => setEndTime(event.target.value)}
+              required
+            />
+          </label>
+          <label className="field" style={{ gridColumn: "1 / -1" }}>
+            Location
+            <input
+              value={location}
+              onChange={(event) => setLocation(event.target.value)}
+              placeholder="Address or Google Maps link"
+            />
+          </label>
+          <label className="field">
+            Travel here (min)
+            <input
+              type="number"
+              min={0}
+              value={travelMinutesBefore}
+              onChange={(event) =>
+                setTravelMinutesBefore(Number(event.target.value))
+              }
+            />
+          </label>
+        </div>
+        {!specificDate && (
+          <div className="mt-4">
+            <p className="mb-2 text-sm text-[var(--ink-soft)]">Repeats on</p>
+            <DayChips value={daysOfWeek} onToggle={toggleDay} />
+          </div>
+        )}
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button className="btn" type="submit">
+            {editing ? "Save changes" : "Save"}
+          </button>
+          {editing && onCancel ? (
+            <button type="button" className="btn secondary" onClick={onCancel}>
+              Cancel
+            </button>
+          ) : null}
+          {saved && !editing && (
+            <p className="text-sm" style={{ color: "var(--ok)" }}>
+              Saved. Keep adding, then generate your plan.
+            </p>
           )}
         </div>
-      )}
-      <div className="grid-form">
-        <label className="field" style={{ gridColumn: "1 / -1" }}>
-          Title
-          <input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={titlePlaceholder}
-            required
-          />
-        </label>
-        {!lockedCategory && (
-          <label className="field">
-            Category
-            <select
-              value={category}
-              onChange={(event) =>
-                setCategory(event.target.value as EventCategory)
-              }
-            >
-              {EVENT_CATEGORIES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="field">
-          One-off date
-          <input
-            type="date"
-            value={specificDate}
-            onChange={(event) => setSpecificDate(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          Starts
-          <input
-            type="time"
-            value={startTime}
-            onChange={(event) => setStartTime(event.target.value)}
-            required
-          />
-        </label>
-        <label className="field">
-          Ends
-          <input
-            type="time"
-            value={endTime}
-            onChange={(event) => setEndTime(event.target.value)}
-            required
-          />
-        </label>
-        <label className="field" style={{ gridColumn: "1 / -1" }}>
-          Location
-          <input
-            value={location}
-            onChange={(event) => setLocation(event.target.value)}
-            placeholder="Address or Google Maps link"
-          />
-        </label>
-        <label className="field">
-          Travel here (min)
-          <input
-            type="number"
-            min={0}
-            value={travelMinutesBefore}
-            onChange={(event) =>
-              setTravelMinutesBefore(Number(event.target.value))
-            }
-          />
-        </label>
-      </div>
-      {!specificDate && (
-        <div className="mt-4">
-          <p className="mb-2 text-sm text-[var(--ink-soft)]">Repeats on</p>
-          <DayChips value={daysOfWeek} onToggle={toggleDay} />
-        </div>
-      )}
-      <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button className="btn" type="submit">
-          Save
-        </button>
-        {saved && (
-          <p className="text-sm" style={{ color: "var(--ok)" }}>
-            Saved. Keep adding, then generate your plan.
-          </p>
-        )}
-      </div>
-    </form>
+      </form>
     </div>
   );
 }
