@@ -28,6 +28,7 @@ import {
 import { dropInvalidStudySessions, isDueDateTimePast, isPastDue, omitBlockedDueAt } from "./due";
 import { isPlanStale, migrateStaleUnscheduledPlans, stampPlanVersion } from "./planVersion";
 import { uid } from "./time";
+import { allowGrokVoice } from "./grokVoice";
 import { clampVoiceRate } from "./speech";
 import { DEFAULT_PREFERENCES } from "./types";
 import type {
@@ -243,6 +244,7 @@ function loadState(): AppState {
         voiceURI: String(parsed.preferences?.voiceURI ?? DEFAULT_PREFERENCES.voiceURI),
         voiceRate: clampVoiceRate(parsed.preferences?.voiceRate ?? DEFAULT_PREFERENCES.voiceRate),
         voiceMuted: Boolean(parsed.preferences?.voiceMuted),
+        grokVoice: allowGrokVoice(parsed.preferences?.grokVoice ?? DEFAULT_PREFERENCES.grokVoice),
       },
       planReady: Boolean(parsed.planReady),
       events: (parsed.events ?? seed.events).map((event) => ({
@@ -508,6 +510,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               voiceRate: clampVoiceRate(merged.voiceRate),
               voiceURI: merged.voiceURI ?? "",
               voiceMuted: Boolean(merged.voiceMuted),
+              grokVoice: allowGrokVoice(merged.grokVoice),
             },
           };
           return current.planReady ? runPlan(next) : next;

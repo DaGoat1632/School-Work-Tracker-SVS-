@@ -138,12 +138,13 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     const result = await speakText(message, {
       voiceURI: voicePrefs.voiceURI,
       rate: voicePrefs.voiceRate,
+      grokVoice: voicePrefs.grokVoice,
     });
     speakingRef.current = false;
     setSpeaking(false);
     setSpokenVoice(result.voiceName);
     if (!result.ok) setVoiceUnavailable(true);
-  }, [voicePrefs.voiceMuted, voicePrefs.voiceURI, voicePrefs.voiceRate]);
+  }, [voicePrefs.voiceMuted, voicePrefs.voiceURI, voicePrefs.voiceRate, voicePrefs.grokVoice]);
 
   const applyIntent = useCallback(
     (intent: VoiceIntent) => {

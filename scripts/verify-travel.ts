@@ -34,6 +34,7 @@ const empty: AppState = {
     voiceURI: "",
     voiceRate: 1,
     voiceMuted: false,
+    grokVoice: "rex",
   },
   events: [],
   tasks: [],

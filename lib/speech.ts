@@ -2,7 +2,7 @@ export const DEFAULT_VOICE_RATE = 1;
 export const DEFAULT_VOICE_PITCH = 1.15;
 export const VOICE_RATE_MIN = 0.7;
 export const VOICE_RATE_MAX = 1.4;
-export const DEFAULT_VOICE_NAME = "Leo";
+export const DEFAULT_VOICE_NAME = "Rex";
 export const VOICE_PREVIEW_LINE = "You've got your lab report due tonight. Want to start it at 6?";
 
 export const PREFERRED_VOICE_NAMES = [
@@ -43,6 +43,7 @@ export type SpeakOptions = {
   rate?: number;
   pitch?: number;
   voiceName?: string;
+  grokVoice?: string;
 };
 
 export type SpeakResult = {
@@ -210,12 +211,14 @@ async function playServerSpeech(text: string, ac: AbortController, options: Spea
     body: JSON.stringify({
       text,
       rate: options.rate ?? DEFAULT_VOICE_RATE,
+      voice: options.grokVoice,
     }),
     signal: ac.signal,
   });
   if (!response.ok) return { ok: false, voiceName: "" };
   const type = response.headers.get("content-type") || "audio/mpeg";
-  const voiceName = response.headers.get("x-schedi-voice") === "leo" ? "Leo" : DEFAULT_VOICE_NAME;
+  const spokenId = response.headers.get("x-schedi-voice") || options.grokVoice || DEFAULT_VOICE_NAME;
+  const voiceName = spokenId.charAt(0).toUpperCase() + spokenId.slice(1).toLowerCase();
   const bytes = await response.arrayBuffer();
   if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
   const url = URL.createObjectURL(new Blob([bytes], { type }));

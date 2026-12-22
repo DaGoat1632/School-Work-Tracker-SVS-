@@ -1,4 +1,5 @@
 import { interpretVoice, unclearReply } from "../lib/voice";
+import { allowGrokVoice, DEFAULT_GROK_VOICE } from "../lib/grokVoice";
 import { pickDefaultVoice, resolveVoice } from "../lib/speech";
 import { DEFAULT_PREFERENCES, type AppState, type Task } from "../lib/types";
 import { combineDateAndTime, startOfDay } from "../lib/time";
@@ -391,6 +392,10 @@ const ignoreSavedSamantha = resolveVoice(
   "samantha",
 );
 assert("switches a saved Samantha default to Leo", ignoreSavedSamantha?.name === "Leo");
+assert("allows rex", allowGrokVoice("rex") === "rex");
+assert("allows Leo case-insensitive", allowGrokVoice("Leo") === "leo");
+assert("rejects unknown grok voices", allowGrokVoice("eve2") === DEFAULT_GROK_VOICE);
+assert("defaults grok voice to rex", DEFAULT_GROK_VOICE === "rex");
 
 if (process.exitCode) {
   console.error("Voice tests failed.");

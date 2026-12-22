@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
+import { allowGrokVoice } from "@/lib/grokVoice";
 
 export const runtime = "nodejs";
 
 const XAI_TTS_URLS = ["https://api.grok.com/v1/tts", "https://api.x.ai/v1/tts"];
-const XAI_VOICE = "leo";
 
 function spokenText(value: unknown): string {
   return String(value ?? "")
@@ -19,10 +19,10 @@ function spokenSpeed(value: unknown): number {
   return Math.min(1.5, Math.max(0.7, n));
 }
 
-async function grokSpeech(text: string, speed: number, key: string): Promise<Response | null> {
+async function grokSpeech(text: string, voiceId: string, speed: number, key: string): Promise<Response | null> {
   const body = JSON.stringify({
     text,
-    voice_id: XAI_VOICE,
+    voice_id: voiceId,
     language: "en",
     speed,
     output_format: {
@@ -50,9 +50,9 @@ async function grokSpeech(text: string, speed: number, key: string): Promise<Res
 }
 
 export async function POST(request: Request) {
-  let payload: { text?: string; rate?: number };
+  let payload: { text?: string; rate?: number; voice?: string };
   try {
-    payload = (await request.json()) as { text?: string; rate?: number };
+    payload = (await request.json()) as { text?: string; rate?: number; voice?: string };
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
@@ -65,7 +65,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "missing_key" }, { status: 501 });
   }
 
-  const upstream = await grokSpeech(text, spokenSpeed(payload.rate), key);
+  const voice = allowGrokVoice(payload.voice);
+  const upstream = await grokSpeech(text, voice, spokenSpeed(payload.rate), key);
   if (!upstream) {
     return NextResponse.json({ error: "tts_failed" }, { status: 502 });
   }
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
     headers: {
       "Content-Type": type,
       "Cache-Control": "no-store",
-      "X-Schedi-Voice": XAI_VOICE,
+      "X-Schedi-Voice": voice,
     },
   });
 }

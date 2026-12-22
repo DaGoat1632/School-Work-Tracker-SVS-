@@ -44,6 +44,7 @@ export type Preferences = {
   voiceURI: string;
   voiceRate: number;
   voiceMuted: boolean;
+  grokVoice: string;
 };
 
 export type FixedEvent = {
@@ -167,4 +168,5 @@ export const DEFAULT_PREFERENCES: Preferences = {
   voiceURI: "",
   voiceRate: 1,
   voiceMuted: false,
+  grokVoice: "rex",
 };
