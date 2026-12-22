@@ -377,6 +377,21 @@ const ignoreSavedAlex = resolveVoice(
 );
 assert("ignores a saved Alex default", ignoreSavedAlex?.name === "Samantha");
 
+const leo = pickDefaultVoice([
+  { name: "Samantha", lang: "en-US", voiceURI: "samantha", localService: true },
+  { name: "Leo", lang: "en-US", voiceURI: "leo", localService: true },
+  { name: "Alex", lang: "en-US", voiceURI: "alex", default: true },
+]);
+assert("defaults to Leo when present", leo?.name === "Leo");
+const ignoreSavedSamantha = resolveVoice(
+  [
+    { name: "Samantha", lang: "en-US", voiceURI: "samantha" },
+    { name: "Leo", lang: "en-US", voiceURI: "leo" },
+  ],
+  "samantha",
+);
+assert("switches a saved Samantha default to Leo", ignoreSavedSamantha?.name === "Leo");
+
 if (process.exitCode) {
   console.error("Voice tests failed.");
 } else {

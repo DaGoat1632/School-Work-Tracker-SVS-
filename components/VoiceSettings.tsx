@@ -39,7 +39,7 @@ export function VoiceSettings() {
   useEffect(() => {
     if (!voices.length || !prefs.voiceURI) return;
     const saved = voices.find((voice) => voice.voiceURI === prefs.voiceURI);
-    if (saved && /^(alex|fred)\b/i.test(saved.name)) {
+    if (saved && /^(alex|fred|samantha)\b/i.test(saved.name)) {
       const recommended = pickDefaultVoice(voices);
       if (recommended && recommended.voiceURI !== prefs.voiceURI) {
         updatePreferences({ voiceURI: recommended.voiceURI });
@@ -54,7 +54,7 @@ export function VoiceSettings() {
     <section className="card p-5" style={{ gridColumn: "1 / -1" }}>
       <h2 className="text-lg">Voice</h2>
       <p className="mt-1 text-sm text-[var(--ink-soft)]">
-        Schedi uses a warm English voice (Samantha on a Mac). Preview it here, then save your pick.
+        Schedi uses Leo when that voice is on this device. Preview it here, then save your pick.
       </p>
       <div className="grid-form mt-4">
         <label className="field" style={{ gridColumn: "1 / -1" }}>

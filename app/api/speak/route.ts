@@ -14,15 +14,18 @@ function spokenText(value: unknown): string {
     .slice(0, 400);
 }
 
-const SAY_VOICES = ["Samantha", "Karen", "Moira", "Victoria", "Allison"];
+const SAY_VOICES = ["Leo", "Samantha", "Karen", "Moira", "Victoria", "Allison"];
 
 function spokenVoice(value: unknown): string {
   const wanted = String(value ?? "").trim();
   if (wanted && SAY_VOICES.some((name) => wanted.toLowerCase().includes(name.toLowerCase()))) {
     const match = SAY_VOICES.find((name) => wanted.toLowerCase().includes(name.toLowerCase()));
-    return match || "Samantha";
+    return match || "Leo";
   }
-  return "Samantha";
+  if (/^[A-Za-z][A-Za-z0-9 .()-]{0,60}$/.test(wanted)) {
+    return wanted.split("(")[0].trim() || "Leo";
+  }
+  return "Leo";
 }
 
 function runSay(file: string, text: string, voice: string) {
@@ -55,7 +58,13 @@ export async function POST(request: Request) {
   const dir = await mkdtemp(join(tmpdir(), "schedi-say-"));
   const file = join(dir, "speech.wav");
   try {
-    await runSay(file, text, spokenVoice(body.voice));
+    const voice = spokenVoice(body.voice);
+    try {
+      await runSay(file, text, voice);
+    } catch (error) {
+      if (voice === "Samantha") throw error;
+      await runSay(file, text, "Samantha");
+    }
     const bytes = await readFile(file);
     return new Response(bytes, {
       headers: {

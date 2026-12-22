@@ -2,9 +2,11 @@ export const DEFAULT_VOICE_RATE = 1;
 export const DEFAULT_VOICE_PITCH = 1.15;
 export const VOICE_RATE_MIN = 0.7;
 export const VOICE_RATE_MAX = 1.4;
+export const DEFAULT_VOICE_NAME = "Leo";
 export const VOICE_PREVIEW_LINE = "You've got your lab report due tonight. Want to start it at 6?";
 
 export const PREFERRED_VOICE_NAMES = [
+  "Leo",
   "Samantha",
   "Google US English",
   "Microsoft Aria Online (Natural) - English (United States)",
@@ -25,8 +27,8 @@ export const PREFERRED_VOICE_NAMES = [
 const NOVELTY_VOICE =
   /\b(zarvox|albert|bad news|good news|bells|boing|bubbles|cellos|deranged|fred|hysterical|junior|kathy|pipe organ|trinoids|whisper|ralph|bruce|jester|superstar|bahh|wobble)\b/i;
 const WARM_VOICE =
-  /\b(samantha|karen|moira|tessa|fiona|victoria|allison|ava|susan|nicky|zira|aria|jenny|sara|sonia|female)\b/i;
-const COLD_DEFAULT = /^(alex|fred)\b/i;
+  /\b(leo|samantha|karen|moira|tessa|fiona|victoria|allison|ava|susan|nicky|zira|aria|jenny|sara|sonia|female)\b/i;
+const SUPERSEDED_DEFAULT = /^(alex|fred|samantha)\b/i;
 
 export type SpeechVoiceLike = {
   name: string;
@@ -93,12 +95,12 @@ export function pickDefaultVoice<T extends SpeechVoiceLike>(voices: T[]): T | nu
     (voice) =>
       voice.lang.toLowerCase().startsWith("en-us") &&
       voice.localService !== false &&
-      !COLD_DEFAULT.test(voice.name),
+      !SUPERSEDED_DEFAULT.test(voice.name),
   );
   if (localUs) return localUs;
   return (
-    source.find((voice) => voice.lang.toLowerCase().startsWith("en-us") && !COLD_DEFAULT.test(voice.name)) ??
-    source.find((voice) => !COLD_DEFAULT.test(voice.name)) ??
+    source.find((voice) => voice.lang.toLowerCase().startsWith("en-us") && !SUPERSEDED_DEFAULT.test(voice.name)) ??
+    source.find((voice) => !SUPERSEDED_DEFAULT.test(voice.name)) ??
     source.find((voice) => voice.default) ??
     source[0]
   );
@@ -107,7 +109,7 @@ export function pickDefaultVoice<T extends SpeechVoiceLike>(voices: T[]): T | nu
 export function resolveVoice<T extends SpeechVoiceLike>(voices: T[], voiceURI?: string): T | null {
   if (voiceURI) {
     const saved = voices.find((voice) => voice.voiceURI === voiceURI);
-    if (saved && !COLD_DEFAULT.test(saved.name) && !isNoveltyVoice(saved.name)) return saved;
+    if (saved && !SUPERSEDED_DEFAULT.test(saved.name) && !isNoveltyVoice(saved.name)) return saved;
   }
   return pickDefaultVoice(voices);
 }
@@ -207,7 +209,7 @@ async function playServerSpeech(text: string, ac: AbortController, options: Spea
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       text,
-      voice: options.voiceName || "Samantha",
+      voice: options.voiceName || DEFAULT_VOICE_NAME,
     }),
     signal: ac.signal,
   });
@@ -226,7 +228,7 @@ async function playServerSpeech(text: string, ac: AbortController, options: Spea
       heldSource = source;
       source.onended = () => {
         if (heldSource === source) heldSource = null;
-        resolve({ ok: true, voiceName: options.voiceName || "Samantha" });
+        resolve({ ok: true, voiceName: options.voiceName || DEFAULT_VOICE_NAME });
       };
       source.start();
     });
@@ -235,7 +237,7 @@ async function playServerSpeech(text: string, ac: AbortController, options: Spea
   heldAudio = new Audio(url);
   heldAudio.volume = 1;
   await heldAudio.play();
-  return { ok: true, voiceName: options.voiceName || "Samantha" };
+  return { ok: true, voiceName: options.voiceName || DEFAULT_VOICE_NAME };
 }
 
 export async function speakText(text: string, options: SpeakOptions = {}): Promise<SpeakResult> {
@@ -251,7 +253,7 @@ export async function speakText(text: string, options: SpeakOptions = {}): Promi
   try {
     return await playServerSpeech(spoken, ac, {
       ...options,
-      voiceName: options.voiceName || browser.voiceName || "Samantha",
+      voiceName: options.voiceName || browser.voiceName || DEFAULT_VOICE_NAME,
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
