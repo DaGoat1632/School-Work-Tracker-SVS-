@@ -24,7 +24,7 @@ export default function ActivitiesPage() {
 
       {state.events.map((event) => (
         <article key={event.id} className="card p-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="icon-row flex-1">
               <TypeIcon
                 kind={activityTypeGlyph(event.title, event.category).kind}
@@ -53,7 +53,7 @@ export default function ActivitiesPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               <button
-                className="hw-edit-btn"
+                className="btn secondary"
                 type="button"
                 onClick={() => setEditingId(editingId === event.id ? null : event.id)}
               >

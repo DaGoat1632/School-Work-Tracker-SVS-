@@ -151,7 +151,7 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
                 + Add task
               </Link>
             ) : pathname.startsWith("/activities") || pathname.startsWith("/add/work") ? (
-              <Link href="/add/sports" className="btn work">
+              <Link href="/add/school" className="btn work">
                 + Add activity
               </Link>
             ) : (
@@ -160,7 +160,7 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
               </Link>
             )}
             <div className="avatar" aria-hidden>
-              {initial}
+              {hydrated ? initial : ""}
             </div>
           </div>
         </header>
