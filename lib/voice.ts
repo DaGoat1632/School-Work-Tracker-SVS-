@@ -29,7 +29,7 @@ export type VoiceIntent =
   | { kind: "add_event"; event: VoiceEventDraft; reply: string }
   | { kind: "add_task"; task: VoiceTaskDraft; reply: string }
   | { kind: "set_due"; taskId: string; dueAt: string; reply: string }
-  | { kind: "answer"; reply: string }
+  | { kind: "answer"; reply: string; offerPastDue?: boolean }
   | { kind: "clarify"; reply: string };
 
 export type VoiceContext = {
@@ -99,10 +99,20 @@ export function buildVoiceContext(state: AppState, now = new Date()): VoiceConte
   };
 }
 
-export function interpretVoice(transcript: string, state: AppState, now = new Date()): VoiceIntent {
+export function interpretVoice(
+  transcript: string,
+  state: AppState,
+  now = new Date(),
+  options: { awaitingPastDue?: boolean } = {},
+): VoiceIntent {
   const text = normalize(transcript);
   if (!text) {
     return { kind: "clarify", reply: unclearReply(transcript) };
+  }
+
+  if (options.awaitingPastDue) {
+    if (isAffirmative(text)) return answerPastDueItems(state, now);
+    if (isNegative(text)) return { kind: "answer", reply: "Okay." };
   }
 
   const dueChange = parseSetDue(text, state, now);
@@ -411,9 +421,31 @@ function listTaskDue(tasks: Task[], now: Date): string {
   return tasks.map((task) => `${task.title}, due ${speakDue(task.dueAt, now)}`).join("; ");
 }
 
-function replyWithPastDue(upcomingLine: string, pastDue: Task[], now: Date): string {
-  if (pastDue.length === 0) return upcomingLine;
-  return `${upcomingLine} Past due: ${listTaskDue(pastDue, now)}.`;
+const PAST_DUE_OFFER = "Want to hear your past due items?";
+
+function withPastDueOffer(upcomingLine: string, pastDue: Task[]): VoiceIntent {
+  if (pastDue.length === 0) return { kind: "answer", reply: upcomingLine };
+  return {
+    kind: "answer",
+    reply: `${upcomingLine} ${PAST_DUE_OFFER}`,
+    offerPastDue: true,
+  };
+}
+
+function isAffirmative(text: string): boolean {
+  return /^(yes|yeah|yep|yup|sure|ok|okay|please|go ahead|do it)\b/.test(text);
+}
+
+function isNegative(text: string): boolean {
+  return /^(no|nope|nah|not now)\b/.test(text);
+}
+
+function answerPastDueItems(state: AppState, now: Date): VoiceIntent {
+  const pastDue = allPastDueTasks(state, now);
+  if (pastDue.length === 0) {
+    return { kind: "answer", reply: "You have no past due items." };
+  }
+  return { kind: "answer", reply: `Past due: ${listTaskDue(pastDue, now)}.` };
 }
 
 function answerWhatsNext(state: AppState, now: Date): VoiceIntent {
@@ -425,7 +457,7 @@ function answerWhatsNext(state: AppState, now: Date): VoiceIntent {
   const upcomingLine = next
     ? `Next up is ${next.title}, due ${speakDue(next.dueAt, now)}.`
     : "Nothing upcoming.";
-  return { kind: "answer", reply: replyWithPastDue(upcomingLine, pastDue, now) };
+  return withPastDueOffer(upcomingLine, pastDue);
 }
 
 function allPastDueTasks(state: AppState, now: Date): Task[] {
@@ -445,7 +477,7 @@ function answerDueList(text: string, state: AppState, now: Date): VoiceIntent {
   const upcomingLine = upcoming.length
     ? `Due${window}: ${listTaskDue(upcoming, now)}.`
     : `Nothing upcoming${window}.`;
-  return { kind: "answer", reply: replyWithPastDue(upcomingLine, pastDue, now) };
+  return withPastDueOffer(upcomingLine, pastDue);
 }
 
 function parseSetDue(text: string, state: AppState, now: Date): VoiceIntent | null {
@@ -824,7 +856,7 @@ function answerAssignmentCount(text: string, state: AppState, now: Date): VoiceI
   const upcomingLine = upcoming.length
     ? `You have ${upcoming.length} ${noun} left${window}: ${names.join("; ")}.`
     : `You have no ${noun} left${window}.`;
-  return { kind: "answer", reply: replyWithPastDue(upcomingLine, pastDue, now) };
+  return withPastDueOffer(upcomingLine, pastDue);
 }
 
 function genericTaskQuery(query: string): boolean {

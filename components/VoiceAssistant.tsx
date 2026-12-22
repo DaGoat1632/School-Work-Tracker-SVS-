@@ -244,6 +244,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   const listeningRef = useRef(false);
   const networkRetryRef = useRef(false);
   const typedRef = useRef<HTMLInputElement | null>(null);
+  const awaitingPastDueRef = useRef(false);
   const handleTranscriptRef = useRef<(transcript: string) => Promise<void>>(async () => {});
 
   const playReply = useCallback(async (message: string) => {
@@ -286,6 +287,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
         else if (isDueDateTimePast(intent.dueAt)) message = PAST_DUE_VOICE_MESSAGE;
         else updateTask(task.id, { dueAt: intent.dueAt });
       }
+      awaitingPastDueRef.current = intent.kind === "answer" && Boolean(intent.offerPastDue);
       void playReply(message);
     },
     [addEvent, addTask, updateTask, playReply, state],
@@ -297,7 +299,9 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
       if (!text) return;
       setHeard(text);
       setBusy(true);
-      const local = interpretVoice(text, state);
+      const local = interpretVoice(text, state, new Date(), {
+        awaitingPastDue: awaitingPastDueRef.current,
+      });
       try {
         if (local.kind === "clarify" && shouldSkipVoiceModel(local, text)) {
           applyIntent(local);

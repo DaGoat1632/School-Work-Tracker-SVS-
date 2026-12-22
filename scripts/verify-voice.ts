@@ -248,20 +248,31 @@ const overdueWeek = state({
 });
 const dueThisWeek = interpretVoice("What's due this week?", overdueWeek, now);
 assert(
-  "this week lists upcoming separately from past due",
+  "this week lists upcoming and offers past due",
   dueThisWeek.kind === "answer" &&
     /spanish/i.test(dueThisWeek.reply) &&
-    /past due/i.test(dueThisWeek.reply) &&
-    /late lab/i.test(dueThisWeek.reply) &&
-    !dueThisWeek.reply.toLowerCase().startsWith("due this week: late lab"),
+    /want to hear your past due items/i.test(dueThisWeek.reply) &&
+    !/late lab/i.test(dueThisWeek.reply) &&
+    !/chemistry/i.test(dueThisWeek.reply) &&
+    dueThisWeek.offerPastDue === true,
   dueThisWeek.kind === "answer" ? dueThisWeek.reply : dueThisWeek.kind,
 );
 assert(
-  "this week does not treat past due as upcoming",
-  dueThisWeek.kind === "answer" &&
-    dueThisWeek.reply.indexOf("Past due") > dueThisWeek.reply.toLowerCase().indexOf("spanish"),
+  "this week does not name past due items",
+  dueThisWeek.kind === "answer" && !/past due:/i.test(dueThisWeek.reply),
   dueThisWeek.kind === "answer" ? dueThisWeek.reply : dueThisWeek.kind,
 );
+const heardPastDue = interpretVoice("yes", overdueWeek, now, { awaitingPastDue: true });
+assert(
+  "yes after due this week lists past due",
+  heardPastDue.kind === "answer" &&
+    /past due:/i.test(heardPastDue.reply) &&
+    /late lab/i.test(heardPastDue.reply) &&
+    !heardPastDue.offerPastDue,
+  heardPastDue.kind === "answer" ? heardPastDue.reply : heardPastDue.kind,
+);
+const skipPastDue = interpretVoice("no", overdueWeek, now, { awaitingPastDue: true });
+assert("no after due this week skips past due", skipPastDue.kind === "answer" && /^okay\.?$/i.test(skipPastDue.reply));
 const onlyOldPastDue = state({
   tasks: [
     task({
@@ -273,11 +284,12 @@ const onlyOldPastDue = state({
 });
 const weekWithOldPast = interpretVoice("What's due this week?", onlyOldPastDue, now);
 assert(
-  "past due outside this week is still listed separately",
+  "past due outside this week is offered not listed",
   weekWithOldPast.kind === "answer" &&
     /nothing upcoming this week/i.test(weekWithOldPast.reply) &&
-    /past due/i.test(weekWithOldPast.reply) &&
-    /chemistry/i.test(weekWithOldPast.reply),
+    /want to hear your past due items/i.test(weekWithOldPast.reply) &&
+    !/chemistry/i.test(weekWithOldPast.reply) &&
+    weekWithOldPast.offerPastDue === true,
   weekWithOldPast.kind === "answer" ? weekWithOldPast.reply : weekWithOldPast.kind,
 );
 
@@ -286,8 +298,8 @@ assert(
   "what's next uses upcoming not past due",
   whatsNext.kind === "answer" &&
     /spanish/i.test(whatsNext.reply) &&
-    /past due/i.test(whatsNext.reply) &&
-    /late lab/i.test(whatsNext.reply) &&
+    /want to hear your past due items/i.test(whatsNext.reply) &&
+    !/late lab/i.test(whatsNext.reply) &&
     !whatsNext.reply.toLowerCase().includes("next up is late lab"),
   whatsNext.kind === "answer" ? whatsNext.reply : whatsNext.kind,
 );
