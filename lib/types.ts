@@ -41,6 +41,9 @@ export type Preferences = {
   maxWeekendMinutes: number;
   workBlockMinutes: number;
   breakMinutes: number;
+  voiceURI: string;
+  voiceRate: number;
+  voiceMuted: boolean;
 };
 
 export type FixedEvent = {
@@ -161,4 +164,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   maxWeekendMinutes: 240,
   workBlockMinutes: 50,
   breakMinutes: 10,
+  voiceURI: "",
+  voiceRate: 1,
+  voiceMuted: false,
 };

@@ -1,6 +1,7 @@
 import { interpretVoice, unclearReply } from "../lib/voice";
+import { pickDefaultVoice } from "../lib/speech";
 import { DEFAULT_PREFERENCES, type AppState, type Task } from "../lib/types";
-import { combineDateAndTime, formatDayLabel, formatTime, startOfDay } from "../lib/time";
+import { combineDateAndTime, startOfDay } from "../lib/time";
 
 function assert(name: string, ok: boolean, detail = "") {
   if (!ok) {
@@ -212,22 +213,15 @@ assert(
   dueMonday.kind === "answer" ? dueMonday.reply : dueMonday.kind,
 );
 const dueWednesday = interpretVoice("whats due on a Wednesday", weekdayFixture, now);
-const chem = weekdayFixture.tasks.find((item) => item.id === "chem")!;
-const chemSpoken = `${formatDayLabel(new Date(chem.dueAt), now)} ${formatTime(new Date(chem.dueAt))}`;
 assert(
   "lists homework due on Wednesdays",
-  dueWednesday.kind === "answer" && /chem/i.test(dueWednesday.reply),
-  dueWednesday.kind === "answer" ? dueWednesday.reply : dueWednesday.kind,
-);
-assert(
-  "wednesday due date matches the homework list",
-  dueWednesday.kind === "answer" && dueWednesday.reply.includes(chemSpoken),
+  dueWednesday.kind === "answer" && /chem/i.test(dueWednesday.reply) && /wednesday/i.test(dueWednesday.reply),
   dueWednesday.kind === "answer" ? dueWednesday.reply : dueWednesday.kind,
 );
 const dueFriday = interpretVoice("whats due on Friday", weekdayFixture, now);
 assert(
   "empty weekday is still an answer",
-  dueFriday.kind === "answer" && /nothing is due friday/i.test(dueFriday.reply),
+  dueFriday.kind === "answer" && /nothing'?s due friday/i.test(dueFriday.reply),
   dueFriday.kind === "answer" ? dueFriday.reply : dueFriday.kind,
 );
 
@@ -251,7 +245,7 @@ assert(
   "this week lists upcoming and offers past due",
   dueThisWeek.kind === "answer" &&
     /spanish/i.test(dueThisWeek.reply) &&
-    /want to hear your past due items/i.test(dueThisWeek.reply) &&
+    /want to hear what's past due/i.test(dueThisWeek.reply) &&
     !/late lab/i.test(dueThisWeek.reply) &&
     !/chemistry/i.test(dueThisWeek.reply) &&
     dueThisWeek.offerPastDue === true,
@@ -286,8 +280,8 @@ const weekWithOldPast = interpretVoice("What's due this week?", onlyOldPastDue, 
 assert(
   "past due outside this week is offered not listed",
   weekWithOldPast.kind === "answer" &&
-    /nothing upcoming this week/i.test(weekWithOldPast.reply) &&
-    /want to hear your past due items/i.test(weekWithOldPast.reply) &&
+    /nothing'?s due this week/i.test(weekWithOldPast.reply) &&
+    /want to hear what's past due/i.test(weekWithOldPast.reply) &&
     !/chemistry/i.test(weekWithOldPast.reply) &&
     weekWithOldPast.offerPastDue === true,
   weekWithOldPast.kind === "answer" ? weekWithOldPast.reply : weekWithOldPast.kind,
@@ -298,7 +292,7 @@ assert(
   "what's next uses upcoming not past due",
   whatsNext.kind === "answer" &&
     /spanish/i.test(whatsNext.reply) &&
-    /want to hear your past due items/i.test(whatsNext.reply) &&
+    /want to hear what's past due/i.test(whatsNext.reply) &&
     !/late lab/i.test(whatsNext.reply) &&
     !whatsNext.reply.toLowerCase().includes("next up is late lab"),
   whatsNext.kind === "answer" ? whatsNext.reply : whatsNext.kind,
@@ -336,6 +330,31 @@ if (changeDue.kind === "set_due") {
     changeDue.dueAt,
   );
 }
+
+const labTonight = state({
+  tasks: [
+    task({
+      id: "lab",
+      title: "lab report",
+      dueAt: combineDateAndTime(now, "23:59").toISOString(),
+    }),
+  ],
+});
+const labReply = interpretVoice("What's due this week?", labTonight, now);
+assert(
+  "due this week is short and friendly",
+  labReply.kind === "answer" &&
+    /you've got your lab report due tonight/i.test(labReply.reply) &&
+    /want to start it at/i.test(labReply.reply),
+  labReply.kind === "answer" ? labReply.reply : labReply.kind,
+);
+
+const sam = pickDefaultVoice([
+  { name: "Google UK English Male", lang: "en-GB", voiceURI: "uk-male" },
+  { name: "Samantha", lang: "en-US", voiceURI: "samantha", localService: true },
+  { name: "Zarvox", lang: "en-US", voiceURI: "zarvox" },
+]);
+assert("defaults to Samantha when present", sam?.name === "Samantha");
 
 if (process.exitCode) {
   console.error("Voice tests failed.");

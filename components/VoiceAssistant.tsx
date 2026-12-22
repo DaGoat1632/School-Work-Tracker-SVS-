@@ -12,6 +12,12 @@ import {
 import { IconMic } from "@/components/Icons";
 import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "@/lib/due";
 import { detectTimeConflicts } from "@/lib/planning";
+import {
+  canSpeak,
+  speakText,
+  stopSpeaking,
+  unlockAudio,
+} from "@/lib/speech";
 import { useStore } from "@/lib/store";
 import {
   buildVoiceContext,
@@ -69,144 +75,6 @@ function speechCtor(): (new () => SpeechRec) | null {
   return speech.SpeechRecognition ?? speech.webkitSpeechRecognition ?? null;
 }
 
-let heldUtterance: SpeechSynthesisUtterance | null = null;
-let heldAudio: HTMLAudioElement | null = null;
-let heldSource: AudioBufferSourceNode | null = null;
-let speakAbort: AbortController | null = null;
-let audioCtx: AudioContext | null = null;
-
-function canSpeak() {
-  return typeof window !== "undefined" && "speechSynthesis" in window;
-}
-
-function unlockAudio() {
-  if (typeof window === "undefined") return;
-  const extra = window as unknown as { webkitAudioContext?: typeof AudioContext };
-  const Ctor = window.AudioContext ?? extra.webkitAudioContext;
-  if (!Ctor) return;
-  audioCtx = audioCtx ?? new Ctor();
-  if (audioCtx.state === "suspended") void audioCtx.resume();
-}
-
-function stopSpeaking() {
-  speakAbort?.abort();
-  speakAbort = null;
-  try {
-    heldSource?.stop();
-  } catch {
-    // Already stopped.
-  }
-  heldSource = null;
-  if (heldAudio) {
-    heldAudio.pause();
-    heldAudio.removeAttribute("src");
-    heldAudio.load();
-  }
-  heldAudio = null;
-  if (typeof window !== "undefined" && window.speechSynthesis) {
-    window.speechSynthesis.cancel();
-  }
-  heldUtterance = null;
-}
-
-function pickEnglishVoice(synth: SpeechSynthesis): SpeechSynthesisVoice | null {
-  const voices = synth.getVoices();
-  return (
-    voices.find((voice) => voice.lang.toLowerCase().startsWith("en") && voice.default) ??
-    voices.find((voice) => voice.lang.toLowerCase().startsWith("en")) ??
-    voices[0] ??
-    null
-  );
-}
-
-function speakBrowser(text: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (!canSpeak() || !window.speechSynthesis) {
-      resolve(false);
-      return;
-    }
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "en-US";
-    utter.volume = 1;
-    utter.rate = 1;
-    const voice = pickEnglishVoice(synth);
-    if (voice) utter.voice = voice;
-    let settled = false;
-    const finish = (ok: boolean) => {
-      if (settled) return;
-      settled = true;
-      if (heldUtterance === utter) heldUtterance = null;
-      resolve(ok);
-    };
-    utter.onend = () => finish(true);
-    utter.onerror = () => finish(false);
-    heldUtterance = utter;
-    window.setTimeout(() => {
-      if (synth.paused) synth.resume();
-      synth.speak(utter);
-      if (synth.paused) synth.resume();
-    }, 60);
-    window.setTimeout(() => {
-      if (settled) return;
-      if (!synth.speaking && !synth.pending) finish(false);
-    }, 800);
-  });
-}
-
-async function playServerSpeech(text: string, ac: AbortController): Promise<boolean> {
-  const response = await fetch("/api/speak", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
-    signal: ac.signal,
-  });
-  if (!response.ok) return false;
-  const bytes = await response.arrayBuffer();
-  if (speakAbort !== ac || ac.signal.aborted) return false;
-  if (audioCtx) {
-    if (audioCtx.state === "suspended") await audioCtx.resume();
-    if (speakAbort !== ac || ac.signal.aborted) return false;
-    const decoded = await audioCtx.decodeAudioData(bytes.slice(0));
-    if (speakAbort !== ac || ac.signal.aborted) return false;
-    return await new Promise((resolve) => {
-      const source = audioCtx!.createBufferSource();
-      source.buffer = decoded;
-      source.connect(audioCtx!.destination);
-      heldSource = source;
-      source.onended = () => {
-        if (heldSource === source) heldSource = null;
-        resolve(true);
-      };
-      source.start();
-    });
-  }
-  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-  heldAudio = new Audio(url);
-  heldAudio.volume = 1;
-  await heldAudio.play();
-  return true;
-}
-
-async function speak(text: string): Promise<boolean> {
-  const spoken = text.trim();
-  if (!spoken) return false;
-  stopSpeaking();
-  const ac = new AbortController();
-  speakAbort = ac;
-  unlockAudio();
-  const browser = await speakBrowser(spoken);
-  if (browser) return true;
-  if (speakAbort !== ac || ac.signal.aborted) return false;
-  try {
-    return await playServerSpeech(spoken, ac);
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return false;
-    return false;
-  }
-}
-
 export function VoiceUiProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const value = {
@@ -247,18 +115,28 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   const awaitingPastDueRef = useRef(false);
   const handleTranscriptRef = useRef<(transcript: string) => Promise<void>>(async () => {});
 
+  const voicePrefs = state.preferences;
   const playReply = useCallback(async (message: string) => {
     resetRecognition();
     pendingSpeakRef.current = message;
     setReply(message);
+    if (voicePrefs.voiceMuted) {
+      speakingRef.current = false;
+      setSpeaking(false);
+      setVoiceUnavailable(false);
+      return;
+    }
     speakingRef.current = true;
     setSpeaking(true);
     setVoiceUnavailable(false);
-    const ok = await speak(message);
+    const ok = await speakText(message, {
+      voiceURI: voicePrefs.voiceURI,
+      rate: voicePrefs.voiceRate,
+    });
     speakingRef.current = false;
     setSpeaking(false);
     if (!ok) setVoiceUnavailable(true);
-  }, []);
+  }, [voicePrefs.voiceMuted, voicePrefs.voiceURI, voicePrefs.voiceRate]);
 
   const applyIntent = useCallback(
     (intent: VoiceIntent) => {
@@ -575,13 +453,16 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
         {speechDebug ? (
           <p className="text-xs text-[var(--ink-soft)]">{speechDebug}</p>
         ) : null}
-        {voiceUnavailable || !canSpeak() ? <p className="voice-heard">Voice unavailable</p> : null}
+        {voicePrefs.voiceMuted ? <p className="voice-heard">Voice is muted in Settings</p> : null}
+        {!voicePrefs.voiceMuted && (voiceUnavailable || !canSpeak()) ? (
+          <p className="voice-heard">Voice unavailable</p>
+        ) : null}
 
         <div className="voice-type">
           <button
             type="button"
             className="btn work"
-            disabled={speaking || (!pendingSpeakRef.current && !reply)}
+            disabled={speaking || voicePrefs.voiceMuted || (!pendingSpeakRef.current && !reply)}
             onClick={() => {
               const text = pendingSpeakRef.current || reply;
               void playReply(text);

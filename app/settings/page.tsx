@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceSettings } from "@/components/VoiceSettings";
 import { useStore } from "@/lib/store";
 
 export default function SettingsPage() {
@@ -8,6 +9,7 @@ export default function SettingsPage() {
 
   return (
     <main className="grid gap-6 md:grid-cols-2">
+      <VoiceSettings />
       <section className="card p-5">
         <h2 className="text-lg">Profile and limits</h2>
         <div className="grid-form mt-4">

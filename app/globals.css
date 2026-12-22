@@ -175,6 +175,46 @@ textarea {
   font-size: 0.95rem;
 }
 
+.voice-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.9rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.voice-switch input {
+  width: 2.4rem;
+  height: 1.3rem;
+  appearance: none;
+  border-radius: 999px;
+  background: var(--card-border);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.voice-switch input::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 999px;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.voice-switch input:checked {
+  background: var(--orange);
+}
+
+.voice-switch input:checked::after {
+  transform: translateX(1.05rem);
+}
+
 .workspace {
   display: flex;
   flex-direction: column;
@@ -634,6 +674,13 @@ textarea {
   border-radius: 10px;
   padding: 0.7rem 0.8rem;
   color: var(--ink);
+}
+
+.field input[type="range"] {
+  accent-color: var(--orange);
+  padding: 0.7rem 0;
+  border: 0;
+  background: transparent;
 }
 
 .field.invalid input,
