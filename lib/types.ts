@@ -51,6 +51,7 @@ export type FixedEvent = {
   endTime: string;
   daysOfWeek: number[];
   specificDate?: string;
+  location?: string;
   travelMinutesBefore: number;
   travelMinutesAfter: number;
 };

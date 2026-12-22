@@ -1,5 +1,6 @@
 import type { AppState, FixedEvent, ScheduledBlock } from "./types";
 import { findConflicts } from "./planning";
+import { eventBusySpan, eventsOnDaySorted } from "./travel";
 import {
   addDays,
   addMonths,
@@ -51,7 +52,7 @@ function freeMinutesForDay(
     if (!matches) continue;
     const start =
       minutesFromMidnight(event.startTime) - event.travelMinutesBefore;
-    const stop = minutesFromMidnight(event.endTime) + event.travelMinutesAfter;
+    const stop = minutesFromMidnight(event.endTime);
     const overlapStart = Math.max(wake, start);
     const overlapEnd = Math.min(end, stop);
     free -= Math.max(0, overlapEnd - overlapStart);
@@ -81,10 +82,7 @@ function eventOnDay(event: FixedEvent, day: Date): boolean {
 export function afterSchoolStart(day: Date, events: FixedEvent[]): number {
   const schoolEnds = events
     .filter((event) => event.category === "school" && eventOnDay(event, day))
-    .map(
-      (event) =>
-        minutesFromMidnight(event.endTime) + (event.travelMinutesAfter || 0),
-    );
+    .map((event) => minutesFromMidnight(event.endTime));
   if (schoolEnds.length) return Math.max(...schoolEnds);
   return isWeekend(day) ? WEEKEND_AFTER_SCHOOL : WEEKDAY_AFTER_SCHOOL;
 }
@@ -129,17 +127,15 @@ export function weekLoad(
     total += windowMins;
 
     const spans: { start: number; end: number }[] = [];
-    for (const event of state.events) {
-      if (event.category === "school" || !eventOnDay(event, day)) continue;
-      const start =
-        minutesFromMidnight(event.startTime) - (event.travelMinutesBefore || 0);
-      const end =
-        minutesFromMidnight(event.endTime) + (event.travelMinutesAfter || 0);
+    const dayEvents = eventsOnDaySorted(state.events, day);
+    dayEvents.forEach((event, index) => {
+      if (event.category === "school") return;
+      const span = eventBusySpan(event, dayEvents[index - 1]);
       spans.push({
-        start: Math.max(start, windowStart),
-        end: Math.min(end, AFTER_SCHOOL_END),
+        start: Math.max(span.start, windowStart),
+        end: Math.min(span.end, AFTER_SCHOOL_END),
       });
-    }
+    });
     for (const session of state.studySessions) {
       if (session.dateKey !== dateKey || session.completed || session.skipped) continue;
       spans.push({

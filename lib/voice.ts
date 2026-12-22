@@ -7,7 +7,8 @@ import {
   addDays,
   addMonths,
   combineDateAndTime,
-  formatDue,
+  formatDayLabel,
+  formatTime,
   formatWeekdayLong,
   startOfDay,
   startOfMonth,
@@ -83,7 +84,7 @@ export function buildVoiceContext(state: AppState, now = new Date()): VoiceConte
     tasks: state.tasks.map((task) => ({
       title: task.title,
       type: task.type,
-      due: formatDue(task.dueAt),
+      due: speakDue(task.dueAt, now),
       left: `${remainingMinutes(task, state.studySessions ?? [])} min left`,
       completed: Boolean(task.completed),
     })),
@@ -142,7 +143,9 @@ Return ONLY JSON with this shape:
 Rules:
 - Use only facts above for answers. Do not invent times or due dates.
 - how many assignments/homework left in a period: count incomplete tasks due in that window.
-- what's due today/this week/this month: list incomplete tasks due in that window.
+- what's due / show me what's due today/this week/this month: list incomplete tasks due in that window.
+- what homework/assignments do I have on named days (Monday, Tuesday, Wednesday): list incomplete tasks due on those days.
+- what's due on a Monday / on Friday / on Wednesday: list incomplete tasks whose due date falls on that weekday.
 - set_due to change an existing assignment's due date. Match taskTitle to a task above.
 - add_event for calendar activities/practices/games/appointments with a time.
 - add_task for homework, quizzes, tests, essays, projects with a due date.
@@ -177,8 +180,9 @@ export function intentFromModel(raw: string, fallback: VoiceIntent): VoiceIntent
             ? parsed.event.daysOfWeek.filter((day) => day >= 0 && day <= 6)
             : [],
           specificDate: parsed.event.specificDate || undefined,
+          location: String(parsed.event.location || "").trim(),
           travelMinutesBefore: Number(parsed.event.travelMinutesBefore) || (category === "sports" ? 15 : 0),
-          travelMinutesAfter: Number(parsed.event.travelMinutesAfter) || (category === "sports" ? 15 : 0),
+          travelMinutesAfter: 0,
         },
       };
     }
@@ -218,17 +222,18 @@ export function intentFromModel(raw: string, fallback: VoiceIntent): VoiceIntent
 function normalize(value: string): string {
   return value
     .toLowerCase()
-    .replace(/[’']/g, "'")
+    .replace(/[’']s\b/g, "s")
+    .replace(/[’']/g, "")
     .replace(/[^a-z0-9:.\- ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 function isQuestion(text: string): boolean {
-  return /^(how|when|what|whats|where's|wheres|do i|does|is there|are there|which|who|can you tell|tell me)\b/.test(
+  return /^(how|when|what|whats|wheres|do i|does|is there|are there|which|who|can you tell|tell me|show|list|give me)\b/.test(
     text,
   ) ||
-    /\b(how much free|how many|when is|due date|what's due|whats due|what's on|whats on|free time|assignments left|homework left)\b/.test(
+    /\b(how much free|how many|when is|due date|whats due|whats on|due on|free time|assignments left|homework left|show me)\b/.test(
       text,
     );
 }
@@ -269,7 +274,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
     if (!task) {
       return { kind: "clarify", reply: `I couldn't find a task matching "${query}". What's the homework called?` };
     }
-    return { kind: "answer", reply: `${task.title} is due ${formatDue(task.dueAt)}.` };
+    return { kind: "answer", reply: `${task.title} is due ${speakDue(task.dueAt, now)}.` };
   }
 
   if (/\b(due|deadline)\b/.test(text)) {
@@ -278,7 +283,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
       .replace(/\s+(due|deadline).*$/, "")
       .trim();
     const task = matchTask(state, query) ?? matchTask(state, text);
-    if (task) return { kind: "answer", reply: `${task.title} is due ${formatDue(task.dueAt)}.` };
+    if (task) return { kind: "answer", reply: `${task.title} is due ${speakDue(task.dueAt, now)}.` };
   }
 
   if (/\bconflict/.test(text)) {
@@ -294,11 +299,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
   if (/\b(today|tonight|tomorrow|this week)\b/.test(text) && /\b(on|schedule|calendar|doing|have)\b/.test(text)) {
     const day = /\btomorrow\b/.test(text) ? addDays(startOfDay(now), 1) : startOfDay(now);
     if (/\bweek\b/.test(text)) {
-      const open = state.tasks.filter((task) => !task.completed).slice(0, 5);
-      const due = open.length
-        ? open.map((task) => `${task.title} due ${formatDue(task.dueAt)}`).join("; ")
-        : "no open homework";
-      return { kind: "answer", reply: `This week: ${due}.` };
+      return answerDueList(text, state, now);
     }
     const schedule = scheduleForHome(state, day);
     const rows = schedule.rows
@@ -316,7 +317,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
   }
 
   const task = matchTask(state, text.replace(/^(when is|what's|whats|tell me about)\s+/, ""));
-  if (task) return { kind: "answer", reply: `${task.title} is due ${formatDue(task.dueAt)}.` };
+  if (task) return { kind: "answer", reply: `${task.title} is due ${speakDue(task.dueAt, now)}.` };
 
   const event = matchEvent(state, text);
   if (event) {
@@ -334,32 +335,45 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
 
 function isDueListQuestion(text: string): boolean {
   if (/\bwhen is\b/.test(text)) return false;
-  return (
-    /\b(what'?s|whats|what is|what)\s+due\b/.test(text) ||
-    /\bdue (today|tomorrow|this week|next week|this month)\b/.test(text) ||
-    /\b(which|what) (assignments|homework|tasks) are due\b/.test(text)
-  );
+  if (/\b(whats|what is|what)\s+due\b/.test(text)) return true;
+  if (/\b(show|list|give me)\b/.test(text) && /\bdue\b/.test(text)) return true;
+  if (/\bdue on\b/.test(text) && weekdaysInText(text).length > 0) return true;
+  if (/\bdue (today|tomorrow|this week|next week|this month)\b/.test(text)) return true;
+  if (/\b(which|what) (assignments|homework|tasks) are due\b/.test(text)) return true;
+  if (/\bwhat\b/.test(text) && /\b(homework|assignments?|tasks?)\b/.test(text)) return true;
+  if (/\bdo i have\b/.test(text) && /\b(homework|assignments?)\b/.test(text)) return true;
+  return /\b(homework|assignments?)\s+(do i have|have i)\b/.test(text);
+}
+
+function speakDue(iso: string, now: Date): string {
+  const date = new Date(iso);
+  return `${formatDayLabel(date, now)} ${formatTime(date)}`;
+}
+
+function matchingDueTasks(text: string, state: AppState, now: Date): { tasks: Task[]; period: CountPeriod | null } {
+  const period = parseCountPeriod(text, now);
+  const kind = assignmentKind(text);
+  const tasks = state.tasks
+    .filter((task) => {
+      if (task.completed || !task.dueAt) return false;
+      if (kind.type && task.type !== kind.type) return false;
+      if (!period) return true;
+      return period.includes(new Date(task.dueAt));
+    })
+    .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
+  return { tasks, period };
 }
 
 function answerDueList(text: string, state: AppState, now: Date): VoiceIntent {
-  const period = parseCountPeriod(text, now);
-  const open = state.tasks
-    .filter((task) => {
-      if (task.completed) return false;
-      if (!period) return true;
-      const due = new Date(task.dueAt);
-      return due >= period.start && due < period.end;
-    })
-    .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
+  const { tasks, period } = matchingDueTasks(text, state, now);
   const window = period ? ` ${period.label}` : "";
-  if (open.length === 0) {
+  if (tasks.length === 0) {
     return { kind: "answer", reply: `Nothing is due${window || " right now"}.` };
   }
-  const listed = open.slice(0, 5).map((task) => `${task.title} ${formatDue(task.dueAt)}`);
-  const extra = open.length > listed.length ? `, and ${open.length - listed.length} more` : "";
+  const listed = tasks.map((task) => `${task.title}, due ${speakDue(task.dueAt, now)}`);
   return {
     kind: "answer",
-    reply: `Due${window}: ${listed.join("; ")}${extra}.`,
+    reply: `Due${window}: ${listed.join("; ")}.`,
   };
 }
 
@@ -391,7 +405,7 @@ function parseSetDue(text: string, state: AppState, now: Date): VoiceIntent | nu
     kind: "set_due",
     taskId: task.id,
     dueAt,
-    reply: `Updated ${task.title}. It's now due ${formatDue(dueAt)}.`,
+    reply: `Updated ${task.title}. It's now due ${speakDue(dueAt, now)}.`,
   };
 }
 
@@ -432,7 +446,7 @@ function parseAddTask(text: string, now: Date): VoiceIntent | null {
   const dueAt = combineDateAndTime(due.day, due.time).toISOString();
   return {
     kind: "add_task",
-    reply: `Added ${title}, due ${formatDue(dueAt)}.`,
+    reply: `Added ${title}, due ${speakDue(dueAt, now)}.`,
     task: {
       title,
       className: "",
@@ -494,8 +508,9 @@ function parseAddEvent(text: string, now: Date): VoiceIntent | null {
       endTime: times.end,
       daysOfWeek: days.specificDate ? [] : days.daysOfWeek,
       specificDate: days.specificDate,
+      location: "",
       travelMinutesBefore: travel,
-      travelMinutesAfter: travel,
+      travelMinutesAfter: 0,
     },
   };
 }
@@ -639,71 +654,103 @@ function assignmentKind(text: string): { type?: TaskType; noun: string } {
   if (/\b(tests|test|exams|exam)\b/.test(text)) return { type: "test", noun: "test" };
   if (/\bprojects?\b/.test(text)) return { type: "project", noun: "project" };
   if (/\breading\b/.test(text)) return { type: "reading", noun: "reading" };
-  if (/\bhomework\b/.test(text)) return { type: "homework", noun: "homework assignment" };
+  if (/\bhomework\b/.test(text)) return { noun: "homework assignment" };
   return { noun: "assignment" };
 }
 
-function parseCountPeriod(
-  text: string,
-  now: Date,
-): { start: Date; end: Date; label: string } | null {
+type CountPeriod = {
+  label: string;
+  includes: (due: Date) => boolean;
+};
+
+function spanPeriod(start: Date, end: Date, label: string): CountPeriod {
+  const from = startOfDay(start);
+  const to = startOfDay(end);
+  return {
+    label,
+    includes: (due) => {
+      const day = startOfDay(due);
+      return day.getTime() >= from.getTime() && day.getTime() < to.getTime();
+    },
+  };
+}
+
+function listDayNames(indexes: number[]): string {
+  const names = [...indexes].sort((a, b) => a - b).map((index) => formatWeekdayLong(index));
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+function weekdaysInText(text: string): number[] {
+  const found: number[] = [];
+  for (const [name, index] of Object.entries(DAY_NAME)) {
+    if (new RegExp(`\\b${name}s?\\b`).test(text) && !found.includes(index)) found.push(index);
+  }
+  return found;
+}
+
+function weekdayPeriod(indexes: number[]): CountPeriod {
+  return {
+    label: listDayNames(indexes),
+    includes: (due) => indexes.includes(weekday(startOfDay(due))),
+  };
+}
+
+function asksAnyMatchingWeekday(text: string, indexes: number[]): boolean {
+  if (/\bon an?\b/.test(text)) return true;
+  const names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+  return indexes.some((index) => new RegExp(`\\b${names[index]}s\\b`).test(text));
+}
+
+function parseCountPeriod(text: string, now: Date): CountPeriod | null {
   const today = startOfDay(now);
   if (/\b(today|tonight)\b/.test(text)) {
-    return { start: today, end: addDays(today, 1), label: "today" };
+    return spanPeriod(today, addDays(today, 1), "today");
   }
   if (/\btomorrow\b/.test(text)) {
-    return { start: addDays(today, 1), end: addDays(today, 2), label: "tomorrow" };
+    return spanPeriod(addDays(today, 1), addDays(today, 2), "tomorrow");
   }
   if (/\bnext week\b/.test(text)) {
     const start = addDays(startOfWeek(now), 7);
-    return { start, end: addDays(start, 7), label: "next week" };
+    return spanPeriod(start, addDays(start, 7), "next week");
   }
   if (/\b(this week|the week)\b/.test(text) || (/\bweek\b/.test(text) && !/\bmonth\b/.test(text))) {
     const start = startOfWeek(now);
-    return { start, end: addDays(start, 7), label: "this week" };
+    return spanPeriod(start, addDays(start, 7), "this week");
   }
   if (/\bnext month\b/.test(text)) {
     const start = startOfMonth(addMonths(now, 1));
-    return { start, end: addMonths(start, 1), label: "next month" };
+    return spanPeriod(start, addMonths(start, 1), "next month");
   }
   if (/\b(this month|the month|month)\b/.test(text)) {
     const start = startOfMonth(now);
-    return { start, end: addMonths(start, 1), label: "this month" };
+    return spanPeriod(start, addMonths(start, 1), "this month");
   }
-  for (const [name, index] of Object.entries(DAY_NAME)) {
-    if (new RegExp(`\\b${name}\\b`).test(text)) {
-      const day = nextWeekday(now, index);
-      const label = formatWeekdayLong(index);
-      if (/\bby\b/.test(text)) return { start: today, end: addDays(day, 1), label: `by ${label}` };
-      return { start: day, end: addDays(day, 1), label: label };
-    }
+  const found = weekdaysInText(text);
+  if (found.length === 1) {
+    const day = nextWeekday(now, found[0]);
+    const label = formatWeekdayLong(found[0]);
+    if (/\bby\b/.test(text)) return spanPeriod(today, addDays(day, 1), `by ${label}`);
+    if (asksAnyMatchingWeekday(text, found)) return weekdayPeriod(found);
+    return spanPeriod(day, addDays(day, 1), label);
   }
+  if (found.length > 1) return weekdayPeriod(found);
   return null;
 }
 
 function answerAssignmentCount(text: string, state: AppState, now: Date): VoiceIntent {
   const kind = assignmentKind(text);
-  const period = parseCountPeriod(text, now);
-  const open = state.tasks.filter((task) => {
-    if (task.completed) return false;
-    if (kind.type && task.type !== kind.type) return false;
-    if (!period) return true;
-    const due = new Date(task.dueAt);
-    return due >= period.start && due < period.end;
-  });
-  const noun = countNoun(kind.noun, open.length);
+  const { tasks, period } = matchingDueTasks(text, state, now);
+  const noun = countNoun(kind.noun, tasks.length);
   const window = period ? ` ${period.label}` : "";
-  if (open.length === 0) {
+  if (tasks.length === 0) {
     return { kind: "answer", reply: `You have no ${noun} left${window}.` };
   }
-  const names = open
-    .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())
-    .slice(0, 4)
-    .map((task) => task.title);
-  const extra = open.length > names.length ? `, and ${open.length - names.length} more` : "";
+  const names = tasks.map((task) => `${task.title} ${speakDue(task.dueAt, now)}`);
   return {
     kind: "answer",
-    reply: `You have ${open.length} ${noun} left${window}: ${names.join(", ")}${extra}.`,
+    reply: `You have ${tasks.length} ${noun} left${window}: ${names.join("; ")}.`,
   };
 }
 

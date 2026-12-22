@@ -358,14 +358,14 @@ assert(
   "TEST 19 school-day work starts after school",
   historyPlan.sessions
     .filter((s) => isAcademicSchoolDay(historyState, s.date))
-    .every((s) => (s.startMin ?? 0) >= 15 * 60 + 30),
+    .every((s) => (s.startMin ?? 0) >= 15 * 60 + 10),
   historyPlan.sessions.map((s) => `${s.dateKey} ${s.startMin}`).join(" | "),
 );
 assert(
   "TEST 19 no morning or during-school work",
   historyPlan.sessions.every((session) => {
     const school = isAcademicSchoolDay(historyState, session.date);
-    if (school) return (session.startMin ?? 0) >= 15 * 60 + 30;
+    if (school) return (session.startMin ?? 0) >= 15 * 60 + 10;
     return (session.startMin ?? 0) >= 9 * 60;
   }),
   historyPlan.sessions.map((s) => `${s.dateKey} ${s.startMin}-${s.endMin}`).join(" | "),
@@ -387,7 +387,7 @@ assert(
   generated.blocks.every((block) => {
     const start = new Date(block.start);
     const startMin = start.getHours() * 60 + start.getMinutes();
-    return isAcademicSchoolDay(historyState, start) ? startMin >= 15 * 60 + 30 : startMin >= 9 * 60;
+    return isAcademicSchoolDay(historyState, start) ? startMin >= 15 * 60 + 10 : startMin >= 9 * 60;
   }),
   generated.blocks.map((b) => b.start).join(","),
 );
@@ -514,6 +514,7 @@ const schoolSoccer = state({
       startTime: "08:00",
       endTime: "15:10",
       daysOfWeek: [1, 2, 3, 4, 5],
+      location: "Lincoln High School",
       travelMinutesBefore: 25,
       travelMinutesAfter: 20,
     },
@@ -524,6 +525,7 @@ const schoolSoccer = state({
       startTime: "16:30",
       endTime: "18:00",
       daysOfWeek: [2, 4],
+      location: "City Park Soccer Fields",
       travelMinutesBefore: 15,
       travelMinutesAfter: 20,
     },
@@ -538,12 +540,12 @@ assert(
 );
 assert("TEST 26 school row is School day", tuesdayRows.some((row) => row.title === "School day"));
 assert(
-  "TEST 26 soccer keeps its own travel",
+  "TEST 26 soccer keeps a single travel into the event",
   tuesdayRows.some(
     (row) =>
       row.title === "Soccer practice" &&
       row.travelBefore?.minutes === 15 &&
-      row.travelAfter?.minutes === 20,
+      !row.travelAfter,
   ),
 );
 const backToBack = state({
@@ -565,8 +567,8 @@ const stacked = buildDaySchedule("2026-09-15", backToBack).rows;
 const soccerRow = stacked.find((row) => row.title === "Soccer practice");
 const roboticsRow = stacked.find((row) => row.title === "Robotics club");
 assert(
-  "TEST 26 back-to-back activities keep separate travel",
-  soccerRow?.travelAfter?.minutes === 20 && roboticsRow?.travelBefore?.minutes === 10,
+  "TEST 26 back-to-back activities share one travel into the next event",
+  Boolean(soccerRow?.travelBefore && !soccerRow.travelAfter && !roboticsRow?.travelBefore),
   `soccerAfter=${soccerRow?.travelAfter?.minutes} roboticsBefore=${roboticsRow?.travelBefore?.minutes}`,
 );
 

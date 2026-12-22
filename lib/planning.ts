@@ -9,6 +9,7 @@ import {
   minutesFromMidnight,
   isWeekend,
 } from "./time";
+import { eventsOnDaySorted, travelToEvent } from "./travel";
 import type {
   AppState,
   FixedEvent,
@@ -177,20 +178,23 @@ function eventMatchesDay(event: Pick<FixedEvent, "daysOfWeek" | "specificDate">,
   return (event.daysOfWeek ?? []).includes(weekday(day));
 }
 
-function spanForTimes(startTime: string, endTime: string, travelBefore: number, travelAfter: number) {
+function spanForTimes(startTime: string, endTime: string, travelBefore: number) {
   let start = minutesFromMidnight(startTime) - (travelBefore || 0);
-  let end = minutesFromMidnight(endTime) + (travelAfter || 0);
+  let end = minutesFromMidnight(endTime);
   if (end <= start) end += 24 * 60;
   return { start: clampMin(start), end: Math.min(end, 24 * 60 + 12 * 60) };
 }
 
-export function occupanciesForEvent(event: EventDraft, day: Date): Occupancy[] {
+export function occupanciesForEvent(
+  event: EventDraft,
+  day: Date,
+  previous?: EventDraft | null,
+): Occupancy[] {
   if (!eventMatchesDay(event, day)) return [];
   const { start, end } = spanForTimes(
     event.startTime,
     event.endTime,
-    event.travelMinutesBefore,
-    event.travelMinutesAfter,
+    travelToEvent(event, previous),
   );
   const id = event.id ?? "draft";
   return [
@@ -202,6 +206,11 @@ export function occupanciesForEvent(event: EventDraft, day: Date): Occupancy[] {
       kind: "event",
     },
   ];
+}
+
+export function occupanciesForEventsOnDay(events: EventDraft[], day: Date): Occupancy[] {
+  const matching = eventsOnDaySorted(events, day);
+  return matching.flatMap((event, index) => occupanciesForEvent(event, day, matching[index - 1]));
 }
 
 function occupanciesForBlocks(blocks: ScheduledBlock[], day: Date): Occupancy[] {
@@ -268,7 +277,7 @@ function occupanciesOnDay(
   taskTitles: Record<string, string>,
 ): Occupancy[] {
   return [
-    ...events.flatMap((event) => occupanciesForEvent(event, day)),
+    ...occupanciesForEventsOnDay(events, day),
     ...occupanciesForSessions(sessions, day, taskTitles),
   ];
 }
@@ -283,7 +292,7 @@ function conflictSourceKey(state: Pick<AppState, "events" | "studySessions">) {
       event.daysOfWeek,
       event.specificDate ?? "",
       event.travelMinutesBefore || 0,
-      event.travelMinutesAfter || 0,
+      event.location ?? "",
     ]),
     sessions: (state.studySessions ?? []).map((session) => [
       session.id,
@@ -462,7 +471,7 @@ export function calculateFreeTime(
   const clock = options?.now ?? new Date();
   const window = dayWorkWindow(state, day);
   const busy = [
-    ...(state.events ?? []).flatMap((event) => occupanciesForEvent(event, day)),
+    ...occupanciesForEventsOnDay(state.events ?? [], day),
     ...(includeWork ? occupanciesForBlocks(state.blocks ?? [], day) : []),
   ].sort((a, b) => a.startMin - b.startMin);
 
@@ -907,7 +916,7 @@ export function validateRecommendedSessions(
     startDate.setMinutes(session.startMin);
     if (startDate.getTime() >= dueTime) continue;
 
-    const busy = state.events.flatMap((event) => occupanciesForEvent(event, session.date));
+    const busy = occupanciesForEventsOnDay(state.events, session.date);
     const booked: Occupancy = {
       id: `rec-${session.taskId}-${session.startMin}`,
       title: session.title,
@@ -1596,12 +1605,10 @@ export function getCoachDayPlan(state: AppState, day: Date, now = new Date()): C
       emoji: "☕",
     }));
 
-  const eventSpans: OpenSpan[] = [];
-  for (const event of state.events) {
-    for (const occ of occupanciesForEvent(event, date)) {
-      eventSpans.push({ startMin: occ.startMin, endMin: occ.endMin });
-    }
-  }
+  const eventSpans: OpenSpan[] = occupanciesForEventsOnDay(state.events, date).map((occ) => ({
+    startMin: occ.startMin,
+    endMin: occ.endMin,
+  }));
 
   const occupied: OpenSpan[] = [
     ...workItems,

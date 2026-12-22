@@ -1,6 +1,7 @@
 import { formatClock } from "./format";
 import { calculateFreeTime, findConflicts, occupanciesForEvent } from "./planning";
-import { isWeekend, minutesFromMidnight, parseISODate, startOfDay, toISODate, weekday } from "./time";
+import { isWeekend, minutesFromMidnight, parseISODate, startOfDay, toISODate } from "./time";
+import { commuteToEvent, eventsOnDaySorted, locationHint, mapsRouteUrl } from "./travel";
 import type { AppState, EventCategory, FixedEvent, StudySession, Task } from "./types";
 
 export type ScheduleKind = "school" | "activity" | "study" | "free" | "due";
@@ -9,6 +10,10 @@ export type ScheduleTravel = {
   startMin: number;
   endMin: number;
   minutes: number;
+  fromTitle?: string;
+  fromLocation?: string;
+  toLocation?: string;
+  mapsUrl?: string | null;
 };
 
 export type DayScheduleRow = {
@@ -23,6 +28,7 @@ export type DayScheduleRow = {
   category?: EventCategory;
   travelBefore?: ScheduleTravel;
   travelAfter?: ScheduleTravel;
+  travelHint?: string;
   completed?: boolean;
   taskCompleted?: boolean;
   detail?: string;
@@ -96,7 +102,7 @@ export function getDayDotStatus(
   );
   if (due || study) return "amber";
 
-  const events = eventsOnDay(state.events ?? [], day, dayKey);
+  const events = eventsOnDaySorted(state.events ?? [], day);
   const activities = events.filter((event) => event.category !== "school");
   const busyOutsideSchool = mergeBusyMinutes(
     activities.flatMap((event) => occupanciesForEvent(event, day)),
@@ -108,25 +114,12 @@ export function getDayDotStatus(
   return "gray";
 }
 
-function eventsOnDay(events: FixedEvent[], day: Date, dateKey: string) {
-  const dow = weekday(day);
-  return events.filter((event) => {
-    const oneOff = (event.specificDate ?? "").slice(0, 10);
-    if (oneOff) return oneOff === dateKey;
-    return event.daysOfWeek.includes(dow);
-  });
-}
-
-function travelLeg(startMin: number, minutes: number): ScheduleTravel | undefined {
-  if (minutes <= 0) return undefined;
-  return { startMin, endMin: startMin + minutes, minutes };
-}
-
-function travelDetail(before: number, after: number): string | undefined {
-  if (before <= 0 && after <= 0) return undefined;
-  if (before > 0 && after > 0) return `+ ${before} min travel before, ${after} min after`;
-  if (before > 0) return `+ ${before} min travel before`;
-  return `+ ${after} min after`;
+function travelLeg(
+  startMin: number,
+  minutes: number,
+  extra?: Omit<ScheduleTravel, "startMin" | "endMin" | "minutes">,
+): ScheduleTravel | undefined {
+  return { startMin, endMin: startMin + Math.max(0, minutes), minutes, ...extra };
 }
 
 function punchBusy(
@@ -169,7 +162,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
   const day = parseISODate(dayKey);
   if (!day) return { rows: [], freeMinutes: 0 };
 
-  const events = eventsOnDay(state.events ?? [], day, dayKey);
+  const events = eventsOnDaySorted(state.events ?? [], day);
   const dueRows: DayScheduleRow[] = [...(state.tasks ?? [])]
     .filter(
       (task) =>
@@ -187,12 +180,21 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
     }));
 
   const timed: DayScheduleRow[] = [];
-  for (const event of events) {
+  events.forEach((event, index) => {
+    const previous = events[index - 1];
     const start = minutesFromMidnight(event.startTime);
     const end = minutesFromMidnight(event.endTime);
-    const before = event.travelMinutesBefore || 0;
-    const after = event.travelMinutesAfter || 0;
+    const commute = commuteToEvent(event, previous);
     const school = event.category === "school";
+    const mapsUrl = commute.show ? mapsRouteUrl(previous?.location, event.location) : null;
+    const travel = mapsUrl
+      ? travelLeg(start - commute.minutes, commute.minutes, {
+          fromTitle: previous?.title,
+          fromLocation: previous?.location,
+          toLocation: event.location,
+          mapsUrl,
+        })
+      : undefined;
     timed.push({
       id: event.id,
       kind: school ? "school" : "activity",
@@ -201,11 +203,10 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       end,
       activityId: event.id,
       category: event.category,
-      travelBefore: travelLeg(start - before, before),
-      travelAfter: travelLeg(end, after),
-      detail: travelDetail(before, after),
+      travelBefore: travel,
+      travelHint: locationHint(previous, event),
     });
-  }
+  });
 
   const sessions = (state.studySessions ?? []).filter(
     (session: StudySession) =>

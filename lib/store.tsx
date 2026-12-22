@@ -231,7 +231,10 @@ function loadState(): AppState {
       ...parsed,
       preferences: { ...DEFAULT_PREFERENCES, ...parsed.preferences },
       planReady: Boolean(parsed.planReady),
-      events: parsed.events ?? seed.events,
+      events: (parsed.events ?? seed.events).map((event) => ({
+        ...event,
+        location: event.location ?? "",
+      })),
       blocks: parsed.blocks ?? [],
       dismissedNotificationIds: parsed.dismissedNotificationIds ?? [],
       dismissedCompletePromptIds: parsed.dismissedCompletePromptIds ?? [],

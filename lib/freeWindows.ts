@@ -1,5 +1,6 @@
 import { formatClock, toTimeInput } from "./format";
 import { addDays, formatWeekdayLong, isWeekend, minutesFromMidnight, startOfDay, toISODate, weekday } from "./time";
+import { eventBusySpan, eventsOnDaySorted } from "./travel";
 import type { FixedEvent, StudySession } from "./types";
 
 export type FreeWindow = {
@@ -16,11 +17,6 @@ export type FreeWindow = {
 export const EVENING_END = 21 * 60 + 30;
 export const STUDY_EVENING = 19 * 60;
 const WEEKEND_DAY_START = 9 * 60;
-
-function eventOnDay(event: FixedEvent, day: Date): boolean {
-  if (event.specificDate) return event.specificDate.slice(0, 10) === toISODate(day);
-  return event.daysOfWeek.includes(weekday(day));
-}
 
 function hoursLabel(minutes: number): number {
   return Math.round((Math.max(0, minutes) / 60) * 10) / 10;
@@ -108,15 +104,11 @@ export function getFreeWindows(input: {
         ? Math.min(EVENING_END, input.dueEndMin)
         : EVENING_END;
 
-    const dayEvents = input.events.filter((event) => eventOnDay(event, cursor));
+    const dayEvents = eventsOnDaySorted(input.events, cursor);
     const school = dayEvents.filter((event) => event.category === "school");
     let dayStart = isWeekend(cursor) ? WEEKEND_DAY_START : 15 * 60 + 10;
     if (school.length > 0) {
-      dayStart = Math.max(
-        ...school.map(
-          (event) => minutesFromMidnight(event.endTime) + (event.travelMinutesAfter || 0),
-        ),
-      );
+      dayStart = Math.max(...school.map((event) => minutesFromMidnight(event.endTime)));
     }
 
     if (dateKey === toISODate(input.fromDate)) {
@@ -127,10 +119,10 @@ export function getFreeWindows(input: {
     }
 
     const busy = [
-      ...dayEvents.map((event) => ({
-        startMin: minutesFromMidnight(event.startTime) - (event.travelMinutesBefore || 0),
-        endMin: minutesFromMidnight(event.endTime) + (event.travelMinutesAfter || 0),
-      })),
+      ...dayEvents.map((event, index) => {
+        const span = eventBusySpan(event, dayEvents[index - 1]);
+        return { startMin: span.start, endMin: span.end };
+      }),
       ...(input.busySessions ?? [])
         .filter((session) => session.dateKey === dateKey)
         .map((session) => ({ startMin: session.startMin, endMin: session.endMin })),

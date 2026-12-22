@@ -27,16 +27,24 @@ type SpeechResult = {
   [index: number]: { transcript: string };
 };
 
+type SpeechErrorEvent = {
+  error?: string;
+  message?: string;
+};
+
 type SpeechRec = {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
   onresult: ((event: { resultIndex: number; results: ArrayLike<SpeechResult> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: SpeechErrorEvent) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
 };
+
+const NETWORK_REPLY =
+  "Voice couldn't reach the speech service. Check your connection or VPN, or try Chrome or Safari. You can type instead.";
 
 type VoiceUi = {
   open: () => void;
@@ -61,6 +69,8 @@ function speechCtor(): (new () => SpeechRec) | null {
 
 let heldUtterance: SpeechSynthesisUtterance | null = null;
 let heldAudio: HTMLAudioElement | null = null;
+let heldSource: AudioBufferSourceNode | null = null;
+let speakAbort: AbortController | null = null;
 let audioCtx: AudioContext | null = null;
 
 function canSpeak() {
@@ -74,6 +84,27 @@ function unlockAudio() {
   if (!Ctor) return;
   audioCtx = audioCtx ?? new Ctor();
   if (audioCtx.state === "suspended") void audioCtx.resume();
+}
+
+function stopSpeaking() {
+  speakAbort?.abort();
+  speakAbort = null;
+  try {
+    heldSource?.stop();
+  } catch {
+    // Already stopped.
+  }
+  heldSource = null;
+  if (heldAudio) {
+    heldAudio.pause();
+    heldAudio.removeAttribute("src");
+    heldAudio.load();
+  }
+  heldAudio = null;
+  if (typeof window !== "undefined" && window.speechSynthesis) {
+    window.speechSynthesis.cancel();
+  }
+  heldUtterance = null;
 }
 
 function speakBrowser(text: string) {
@@ -92,35 +123,47 @@ async function speak(text: string) {
   console.log("Pratham debug", text);
   const spoken = text.trim();
   if (!spoken) return;
+  stopSpeaking();
+  const ac = new AbortController();
+  speakAbort = ac;
   unlockAudio();
   try {
     const response = await fetch("/api/speak", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: spoken }),
+      signal: ac.signal,
     });
     if (response.ok) {
       console.log("Pratham debug response ok");
       const bytes = await response.arrayBuffer();
+      if (speakAbort !== ac || ac.signal.aborted) return;
       if (audioCtx) {
         if (audioCtx.state === "suspended") await audioCtx.resume();
+        if (speakAbort !== ac || ac.signal.aborted) return;
         const decoded = await audioCtx.decodeAudioData(bytes.slice(0));
+        if (speakAbort !== ac || ac.signal.aborted) return;
         const source = audioCtx.createBufferSource();
         source.buffer = decoded;
         source.connect(audioCtx.destination);
+        heldSource = source;
+        source.onended = () => {
+          if (heldSource === source) heldSource = null;
+        };
         source.start();
         return;
       }
       const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-      heldAudio?.pause();
       heldAudio = new Audio(url);
       heldAudio.volume = 1;
       await heldAudio.play();
       return;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return;
     // Fall through to the browser voice.
   }
+  if (speakAbort !== ac || ac.signal.aborted) return;
   //speakBrowser(spoken);
 }
 
@@ -148,14 +191,18 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   const [heard, setHeard] = useState("");
   const [reply, setReply] = useState("Ask to add something, or ask about free time and due dates.");
   const [speaking, setSpeaking] = useState(false);
+  const [supported, setSupported] = useState(true);
+  const [speechDebug, setSpeechDebug] = useState("");
   const recRef = useRef<SpeechRec | null>(null);
   const pendingSpeakRef = useRef<string | null>(null);
   const bufferRef = useRef("");
   const interimRef = useRef("");
   const pauseTimerRef = useRef<number | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
   const listeningRef = useRef(false);
+  const networkRetryRef = useRef(false);
+  const typedRef = useRef<HTMLInputElement | null>(null);
   const handleTranscriptRef = useRef<(transcript: string) => Promise<void>>(async () => {});
-  const supported = Boolean(speechCtor());
 
   const applyIntent = useCallback(
     (intent: VoiceIntent) => {
@@ -229,6 +276,35 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     }
   }
 
+  function clearRetryTimer() {
+    if (retryTimerRef.current != null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }
+
+  function killRecognition(rec: SpeechRec | null) {
+    if (!rec) return;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try {
+      rec.stop();
+    } catch {
+      // Already stopped.
+    }
+  }
+
+  function resetRecognition() {
+    clearPauseTimer();
+    clearRetryTimer();
+    listeningRef.current = false;
+    setListening(false);
+    const rec = recRef.current;
+    recRef.current = null;
+    killRecognition(rec);
+  }
+
   function finishUtterance() {
     clearPauseTimer();
     const text = `${bufferRef.current} ${interimRef.current}`.trim();
@@ -264,13 +340,22 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     setReply("Waiting until you finish…");
   }
 
-  function startListening() {
+  function startListening(isRetry = false) {
     const Ctor = speechCtor();
-    if (!Ctor) return;
+    if (!Ctor) {
+      setSupported(false);
+      return;
+    }
     clearPauseTimer();
+    clearRetryTimer();
     bufferRef.current = "";
     interimRef.current = "";
-    recRef.current?.stop();
+    killRecognition(recRef.current);
+    recRef.current = null;
+    if (!isRetry) {
+      networkRetryRef.current = false;
+      setSpeechDebug("");
+    }
     const rec = new Ctor();
     rec.lang = "en-US";
     rec.interimResults = true;
@@ -289,12 +374,35 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
       if (shown) setHeard(shown);
       waitForSentenceEnd();
     };
-    rec.onerror = () => {
+    rec.onerror = (event) => {
+      const code = event?.error || "unknown";
+      const message = event?.message || "";
+      console.error("SpeechRecognition error", { error: code, message, event });
+      setSpeechDebug(message ? `${code}: ${message}` : code);
+      if (code === "aborted" || code === "no-speech") return;
+      if (code === "network" && !networkRetryRef.current) {
+        networkRetryRef.current = true;
+        listeningRef.current = false;
+        setListening(false);
+        if (recRef.current === rec) recRef.current = null;
+        killRecognition(rec);
+        retryTimerRef.current = window.setTimeout(() => {
+          retryTimerRef.current = null;
+          startListening(true);
+        }, 1000);
+        return;
+      }
       listeningRef.current = false;
       setListening(false);
+      if (recRef.current === rec) recRef.current = null;
+      killRecognition(rec);
+      if (code === "network") {
+        setReply(NETWORK_REPLY);
+        window.setTimeout(() => typedRef.current?.focus(), 0);
+      }
     };
     rec.onend = () => {
-      if (!listeningRef.current) return;
+      if (!listeningRef.current || recRef.current !== rec) return;
       try {
         rec.start();
       } catch {
@@ -313,15 +421,27 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     finishUtterance();
   }
 
+  function haltSpeech() {
+    stopSpeaking();
+    setSpeaking(false);
+  }
+
+  function closePanel() {
+    resetRecognition();
+    stopSpeaking();
+    setSpeaking(false);
+    setSpeechDebug("");
+    onClose();
+  }
+
   useEffect(() => {
+    setSupported(Boolean(speechCtor()));
     if (typeof window === "undefined" || !window.speechSynthesis) return;
     window.speechSynthesis.getVoices();
     const onVoices = () => window.speechSynthesis.getVoices();
     window.speechSynthesis.addEventListener("voiceschanged", onVoices);
     return () => {
-      listeningRef.current = false;
-      clearPauseTimer();
-      recRef.current?.stop();
+      resetRecognition();
       window.speechSynthesis.removeEventListener("voiceschanged", onVoices);
       window.speechSynthesis.cancel();
     };
@@ -329,7 +449,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="hw-remove-overlay">
-      <div className="hw-remove-overlay-bg" aria-hidden onClick={onClose} />
+      <div className="hw-remove-overlay-bg" aria-hidden onClick={closePanel} />
       <div className="voice-modal" role="dialog" aria-labelledby="voice-title">
         <p id="voice-title" className="hw-remove-title">
           Talk to Schedi
@@ -341,7 +461,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           className={`voice-listen ${listening ? "on" : ""}`}
-          onClick={listening ? stopListening : startListening}
+          onClick={() => (listening ? stopListening() : startListening())}
           disabled={!supported || busy}
         >
           <IconMic />
@@ -359,6 +479,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           }}
         >
           <input
+            ref={typedRef}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
             placeholder="Or type it"
@@ -371,6 +492,9 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
 
         {heard ? <p className="voice-heard">You: {heard}</p> : null}
         <p className="voice-reply">{busy ? "Thinking…" : reply}</p>
+        {speechDebug ? (
+          <p className="text-xs text-[var(--ink-soft)]">{speechDebug}</p>
+        ) : null}
         {!canSpeak() ? (
           <p className="voice-heard">This browser cannot speak replies. Try Chrome or Safari on this computer.</p>
         ) : null}
@@ -389,10 +513,13 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           >
             {speaking ? "Speaking…" : "Hear that"}
           </button>
-          <button type="button" className="hw-keep" onClick={onClose}>
+          <button type="button" className="hw-keep" onClick={closePanel}>
             Close
           </button>
         </div>
+        <button type="button" className="hw-keep voice-stop" onClick={haltSpeech}>
+          Stop speaking
+        </button>
       </div>
     </div>
   );

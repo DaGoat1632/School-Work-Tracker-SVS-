@@ -1,6 +1,6 @@
 import { interpretVoice } from "../lib/voice";
 import { DEFAULT_PREFERENCES, type AppState, type Task } from "../lib/types";
-import { combineDateAndTime, startOfDay } from "../lib/time";
+import { combineDateAndTime, formatDayLabel, formatTime, startOfDay } from "../lib/time";
 
 function assert(name: string, ok: boolean, detail = "") {
   if (!ok) {
@@ -161,6 +161,70 @@ assert(
   "lists due dates this week",
   whatsDue.kind === "answer" && /spanish/i.test(whatsDue.reply) && !/chem/i.test(whatsDue.reply),
   whatsDue.kind === "answer" ? whatsDue.reply : whatsDue.kind,
+);
+
+const showDue = interpretVoice("Show me what's due this week", fixture, now);
+assert(
+  "show me what's due this week lists due dates",
+  showDue.kind === "answer" && /spanish/i.test(showDue.reply) && !/chem/i.test(showDue.reply),
+  showDue.kind === "answer" ? showDue.reply : showDue.kind,
+);
+
+const homeworkDays = interpretVoice(
+  "What homework do I have Monday on Monday Tuesday Wednesday",
+  fixture,
+  now,
+);
+assert(
+  "lists homework on named weekdays",
+  homeworkDays.kind === "answer" &&
+    /chem/i.test(homeworkDays.reply) &&
+    !/spanish/i.test(homeworkDays.reply) &&
+    !/ask me how much free time/i.test(homeworkDays.reply),
+  homeworkDays.kind === "answer" ? homeworkDays.reply : homeworkDays.kind,
+);
+
+const homeworkOnly = interpretVoice("what homework do I have", fixture, now);
+assert(
+  "lists open homework without a day",
+  homeworkOnly.kind === "answer" && /chem/i.test(homeworkOnly.reply) && /spanish/i.test(homeworkOnly.reply),
+  homeworkOnly.kind === "answer" ? homeworkOnly.reply : homeworkOnly.kind,
+);
+
+const weekdayFixture = state({
+  tasks: [
+    ...fixture.tasks,
+    task({
+      id: "essay",
+      title: "History essay",
+      dueAt: combineDateAndTime(new Date("2026-11-09T21:00:00"), "21:00").toISOString(),
+    }),
+  ],
+});
+const dueMonday = interpretVoice("Whats due on a monday", weekdayFixture, now);
+assert(
+  "lists homework due on Mondays",
+  dueMonday.kind === "answer" && /history essay/i.test(dueMonday.reply) && !/chem/i.test(dueMonday.reply),
+  dueMonday.kind === "answer" ? dueMonday.reply : dueMonday.kind,
+);
+const dueWednesday = interpretVoice("whats due on a Wednesday", weekdayFixture, now);
+const chem = weekdayFixture.tasks.find((item) => item.id === "chem")!;
+const chemSpoken = `${formatDayLabel(new Date(chem.dueAt), now)} ${formatTime(new Date(chem.dueAt))}`;
+assert(
+  "lists homework due on Wednesdays",
+  dueWednesday.kind === "answer" && /chem/i.test(dueWednesday.reply),
+  dueWednesday.kind === "answer" ? dueWednesday.reply : dueWednesday.kind,
+);
+assert(
+  "wednesday due date matches the homework list",
+  dueWednesday.kind === "answer" && dueWednesday.reply.includes(chemSpoken),
+  dueWednesday.kind === "answer" ? dueWednesday.reply : dueWednesday.kind,
+);
+const dueFriday = interpretVoice("whats due on Friday", weekdayFixture, now);
+assert(
+  "empty weekday is still an answer",
+  dueFriday.kind === "answer" && /nothing is due friday/i.test(dueFriday.reply),
+  dueFriday.kind === "answer" ? dueFriday.reply : dueFriday.kind,
 );
 
 const changeDue = interpretVoice("change the spanish quiz due date to Friday", fixture, now);

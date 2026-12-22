@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
+import { TypeIcon } from "@/components/TypeIcon";
 import { hoursNeededLabel, isPastDue, pastDueDateLabel } from "@/lib/due";
 import { isPlanStale } from "@/lib/planVersion";
 import { completedMinutes, remainingMinutes } from "@/lib/studySessions";
@@ -13,6 +14,7 @@ import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
 import { addDays, combineDateAndTime, formatDue, startOfDay } from "@/lib/time";
 import type { Difficulty, StudySession, Task, TaskPriority } from "@/lib/types";
+import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 const HOUR_OPTIONS = [
   { label: "0.5h", minutes: 30 },
@@ -261,6 +263,10 @@ function TaskCard({
           checked={task.completed}
           onChange={onToggle}
           aria-label={`Mark ${task.title} done`}
+        />
+        <TypeIcon
+          kind={homeworkTypeGlyph(task).kind}
+          icon={glyphIcon(homeworkTypeGlyph(task).glyph)}
         />
         <div className="min-w-0 flex-1">
           <p className="task-name">
