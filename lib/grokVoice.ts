@@ -2,7 +2,7 @@ export const GROK_VOICE_IDS = ["ara", "eve", "rex", "sal", "leo"] as const;
 
 export type GrokVoiceId = (typeof GROK_VOICE_IDS)[number];
 
-export const DEFAULT_GROK_VOICE: GrokVoiceId = "rex";
+export const DEFAULT_GROK_VOICE: GrokVoiceId = "ara";
 
 export const GROK_VOICES: { id: GrokVoiceId; name: string; description: string }[] = [
   { id: "ara", name: "Ara", description: "Warm and friendly" },

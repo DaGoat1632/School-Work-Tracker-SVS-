@@ -2,7 +2,7 @@ export const DEFAULT_VOICE_RATE = 1;
 export const DEFAULT_VOICE_PITCH = 1.15;
 export const VOICE_RATE_MIN = 0.7;
 export const VOICE_RATE_MAX = 1.4;
-export const DEFAULT_VOICE_NAME = "Rex";
+export const DEFAULT_VOICE_NAME = "Ara";
 export const VOICE_PREVIEW_LINE = "You've got your lab report due tonight. Want to start it at 6?";
 
 export const PREFERRED_VOICE_NAMES = [
@@ -49,6 +49,8 @@ export type SpeakOptions = {
 export type SpeakResult = {
   ok: boolean;
   voiceName: string;
+  source?: "grok" | "device";
+  reason?: string;
 };
 
 let heldUtterance: SpeechSynthesisUtterance | null = null;
@@ -215,7 +217,16 @@ async function playServerSpeech(text: string, ac: AbortController, options: Spea
     }),
     signal: ac.signal,
   });
-  if (!response.ok) return { ok: false, voiceName: "" };
+  if (!response.ok) {
+    let reason = `http_${response.status}`;
+    try {
+      const err = (await response.json()) as { error?: string };
+      if (err.error) reason = err.error;
+    } catch {
+      // Keep the status code.
+    }
+    return { ok: false, voiceName: "", reason };
+  }
   const type = response.headers.get("content-type") || "audio/mpeg";
   const spokenId = response.headers.get("x-schedi-voice") || options.grokVoice || DEFAULT_VOICE_NAME;
   const voiceName = spokenId.charAt(0).toUpperCase() + spokenId.slice(1).toLowerCase();
@@ -229,7 +240,7 @@ async function playServerSpeech(text: string, ac: AbortController, options: Spea
     const finish = (ok: boolean) => {
       if (heldAudio === audio) heldAudio = null;
       URL.revokeObjectURL(url);
-      resolve({ ok, voiceName: ok ? voiceName : "" });
+      resolve({ ok, voiceName: ok ? voiceName : "", source: ok ? "grok" : undefined });
     };
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
@@ -247,11 +258,15 @@ export async function speakText(text: string, options: SpeakOptions = {}): Promi
   try {
     const server = await playServerSpeech(spoken, ac, options);
     if (server.ok) return server;
+    if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
+    const browser = await speakBrowser(spoken, options);
+    return { ...browser, source: browser.ok ? "device" : undefined, reason: server.reason };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       return { ok: false, voiceName: "" };
     }
   }
   if (speakAbort !== ac || ac.signal.aborted) return { ok: false, voiceName: "" };
-  return speakBrowser(spoken, options);
+  const browser = await speakBrowser(spoken, options);
+  return { ...browser, source: browser.ok ? "device" : undefined };
 }

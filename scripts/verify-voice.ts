@@ -395,7 +395,7 @@ assert("switches a saved Samantha default to Leo", ignoreSavedSamantha?.name ===
 assert("allows rex", allowGrokVoice("rex") === "rex");
 assert("allows Leo case-insensitive", allowGrokVoice("Leo") === "leo");
 assert("rejects unknown grok voices", allowGrokVoice("eve2") === DEFAULT_GROK_VOICE);
-assert("defaults grok voice to rex", DEFAULT_GROK_VOICE === "rex");
+assert("defaults grok voice to ara", DEFAULT_GROK_VOICE === "ara");
 
 if (process.exitCode) {
   console.error("Voice tests failed.");

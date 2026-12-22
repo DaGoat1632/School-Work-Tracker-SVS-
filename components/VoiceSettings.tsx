@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   DEFAULT_VOICE_RATE,
   speakText,
@@ -17,14 +17,41 @@ export function VoiceSettings() {
   const prefs = state.preferences;
   const selected = allowGrokVoice(prefs.grokVoice);
   const [previewing, setPreviewing] = useState<string | null>(null);
+  const [grokReady, setGrokReady] = useState<boolean | null>(null);
+  const [previewSource, setPreviewSource] = useState<"grok" | "device" | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/speak")
+      .then((response) => response.json() as Promise<{ grok?: boolean }>)
+      .then((payload) => {
+        if (!cancelled) setGrokReady(Boolean(payload.grok));
+      })
+      .catch(() => {
+        if (!cancelled) setGrokReady(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <section className="card p-5" style={{ gridColumn: "1 / -1" }}>
       <h2 className="text-lg">Voice</h2>
       <p className="mt-1 text-sm text-[var(--ink-soft)]">
-        Schedi speaks with Grok. Preview a voice, then tap it to save. If Grok cannot play, it uses a voice on this
-        device.
+        Ara is the warm, friendly Grok voice. Preview one, then tap the name to save it for every spoken
+        reply.
       </p>
+      {grokReady === false ? (
+        <p className="voice-heard mt-2">
+          Grok isn&apos;t connected on this site, so you&apos;ll hear a voice on this device. Add{" "}
+          <code>XAI_API_KEY</code> in Vercel → Settings → Environment Variables, then Redeploy. Don&apos;t
+          paste the key in chat.
+        </p>
+      ) : null}
+      {previewSource === "device" ? (
+        <p className="voice-heard mt-2">That preview used a voice on this device, not Grok.</p>
+      ) : null}
       <div className="voice-picks mt-4">
         {GROK_VOICES.map((voice) => {
           const on = selected === voice.id;
@@ -37,7 +64,7 @@ export function VoiceSettings() {
               >
                 <span className="voice-pick-name">
                   {voice.name}
-                  {voice.id === "rex" ? " (default)" : ""}
+                  {voice.id === "ara" ? " (default)" : ""}
                 </span>
                 <span className="voice-pick-desc">{voice.description}</span>
               </button>
@@ -48,10 +75,15 @@ export function VoiceSettings() {
                 onClick={() => {
                   unlockAudio();
                   setPreviewing(voice.id);
+                  setPreviewSource(null);
                   void speakText(VOICE_PREVIEW_LINE, {
                     rate: prefs.voiceRate || DEFAULT_VOICE_RATE,
                     grokVoice: voice.id,
-                  }).finally(() => setPreviewing(null));
+                  })
+                    .then((result) => {
+                      setPreviewSource(result.source === "grok" ? "grok" : "device");
+                    })
+                    .finally(() => setPreviewing(null));
                 }}
               >
                 {previewing === voice.id ? "Playing…" : "Preview"}

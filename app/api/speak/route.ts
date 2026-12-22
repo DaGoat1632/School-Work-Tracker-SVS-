@@ -30,6 +30,7 @@ async function grokSpeech(text: string, voiceId: string, speed: number, key: str
       sample_rate: 24000,
       bit_rate: 128000,
     },
+    text_normalization: true,
   });
   for (const url of XAI_TTS_URLS) {
     try {
@@ -47,6 +48,10 @@ async function grokSpeech(text: string, voiceId: string, speed: number, key: str
     }
   }
   return null;
+}
+
+export async function GET() {
+  return NextResponse.json({ grok: Boolean(process.env.XAI_API_KEY) });
 }
 
 export async function POST(request: Request) {

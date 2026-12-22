@@ -106,6 +106,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
   const [speaking, setSpeaking] = useState(false);
   const [voiceUnavailable, setVoiceUnavailable] = useState(false);
   const [spokenVoice, setSpokenVoice] = useState("");
+  const [usingDeviceVoice, setUsingDeviceVoice] = useState(false);
   const [supported, setSupported] = useState(true);
   const [speechDebug, setSpeechDebug] = useState("");
   const recRef = useRef<SpeechRec | null>(null);
@@ -143,6 +144,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     speakingRef.current = false;
     setSpeaking(false);
     setSpokenVoice(result.voiceName);
+    setUsingDeviceVoice(result.source === "device" || result.reason === "missing_key");
     if (!result.ok) setVoiceUnavailable(true);
   }, [voicePrefs.voiceMuted, voicePrefs.voiceURI, voicePrefs.voiceRate, voicePrefs.grokVoice]);
 
@@ -463,7 +465,11 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
         ) : null}
         {voicePrefs.voiceMuted ? <p className="voice-heard">Voice is muted</p> : null}
         {!voicePrefs.voiceMuted && spokenVoice ? (
-          <p className="voice-heard">Speaking as {spokenVoice}</p>
+          <p className="voice-heard">
+            {usingDeviceVoice
+              ? `Using ${spokenVoice} on this device. Grok isn't connected on this site.`
+              : `Speaking as ${spokenVoice}`}
+          </p>
         ) : null}
         {!voicePrefs.voiceMuted && (voiceUnavailable || !canSpeak()) ? (
           <p className="voice-heard">Voice unavailable</p>

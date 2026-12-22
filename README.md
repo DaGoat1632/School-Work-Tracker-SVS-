@@ -11,7 +11,7 @@ GitHub Pages cannot host this app. Use [Vercel](https://vercel.com/new) (free Ho
 3. Framework: **Next.js**, production branch: **`main`**
 4. Optional: **Settings → Environment Variables**
    - `ANTHROPIC_API_KEY` (Claude study plans). Without it, plans still generate locally.
-   - `XAI_API_KEY` (Grok Leo spoken voice). Without it, Talk to Schedi falls back to a browser voice.
+   - `XAI_API_KEY` (Grok Ara / Eve / Rex / Sal / Leo spoken voice). Without it, Talk to Schedi uses a voice on this device.
 5. Click **Deploy**, then share the `*.vercel.app` URL
 
 Each friend keeps their own homework in their browser. They will not see yours.
