@@ -1,3 +1,4 @@
+import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "./due";
 import { formatClockRange } from "./format";
 import { dayFreeMinutes, FREE_TODAY_HEADING, hoursNice, tonightWindow, weekDays } from "./overview";
 import { detectAllTimeConflicts } from "./planning";
@@ -105,13 +106,13 @@ export function interpretVoice(transcript: string, state: AppState, now = new Da
   }
 
   const dueChange = parseSetDue(text, state, now);
-  if (dueChange) return dueChange;
+  if (dueChange) return rejectPastDueIntent(dueChange, now);
 
   const question = isQuestion(text);
   if (question) return answerQuestion(text, state, now);
 
   const task = parseAddTask(text, now);
-  if (task) return task;
+  if (task) return rejectPastDueIntent(task, now);
 
   const event = parseAddEvent(text, now);
   if (event) return event;
@@ -121,6 +122,16 @@ export function interpretVoice(transcript: string, state: AppState, now = new Da
     reply:
       "I can add something, change a due date, or answer questions like what's due this week. What should I do?",
   };
+}
+
+export function rejectPastDueIntent(intent: VoiceIntent, now = new Date()): VoiceIntent {
+  if (intent.kind === "add_task" && isDueDateTimePast(intent.task.dueAt, now)) {
+    return { kind: "clarify", reply: PAST_DUE_VOICE_MESSAGE };
+  }
+  if (intent.kind === "set_due" && isDueDateTimePast(intent.dueAt, now)) {
+    return { kind: "clarify", reply: PAST_DUE_VOICE_MESSAGE };
+  }
+  return intent;
 }
 
 export function voiceContextPrompt(context: VoiceContext, transcript: string): string {
@@ -154,7 +165,7 @@ Rules:
 - Times 24-hour HH:MM.`;
 }
 
-export function intentFromModel(raw: string, fallback: VoiceIntent): VoiceIntent {
+export function intentFromModel(raw: string, fallback: VoiceIntent, now = new Date()): VoiceIntent {
   const match = raw.match(/\{[\s\S]*\}/);
   if (!match) return fallback;
   try {
@@ -188,28 +199,34 @@ export function intentFromModel(raw: string, fallback: VoiceIntent): VoiceIntent
     }
     if (parsed.kind === "add_task" && parsed.task?.title && parsed.task.dueAt) {
       const type = asTaskType(parsed.task.type);
-      return {
-        kind: "add_task",
-        reply: reply || `Added ${parsed.task.title}.`,
-        task: {
-          title: String(parsed.task.title).trim(),
-          className: String(parsed.task.className || ""),
-          type,
-          dueAt: new Date(parsed.task.dueAt).toISOString(),
-          estimatedMinutes: Math.max(10, Number(parsed.task.estimatedMinutes) || (type === "test" || type === "quiz" ? 120 : 45)),
-          difficulty: parsed.task.difficulty === "easy" || parsed.task.difficulty === "hard" ? parsed.task.difficulty : "medium",
-          priority: parsed.task.priority === "low" || parsed.task.priority === "high" ? parsed.task.priority : "medium",
-          canSplit: parsed.task.canSplit !== false,
+      return rejectPastDueIntent(
+        {
+          kind: "add_task",
+          reply: reply || `Added ${parsed.task.title}.`,
+          task: {
+            title: String(parsed.task.title).trim(),
+            className: String(parsed.task.className || ""),
+            type,
+            dueAt: new Date(parsed.task.dueAt).toISOString(),
+            estimatedMinutes: Math.max(10, Number(parsed.task.estimatedMinutes) || (type === "test" || type === "quiz" ? 120 : 45)),
+            difficulty: parsed.task.difficulty === "easy" || parsed.task.difficulty === "hard" ? parsed.task.difficulty : "medium",
+            priority: parsed.task.priority === "low" || parsed.task.priority === "high" ? parsed.task.priority : "medium",
+            canSplit: parsed.task.canSplit !== false,
+          },
         },
-      };
+        now,
+      );
     }
     if (parsed.kind === "set_due" && parsed.setDue?.taskTitle && parsed.setDue.dueAt) {
-      return {
-        kind: "set_due",
-        reply: reply || `Updated ${parsed.setDue.taskTitle}.`,
-        taskId: parsed.setDue.taskTitle,
-        dueAt: new Date(parsed.setDue.dueAt).toISOString(),
-      };
+      return rejectPastDueIntent(
+        {
+          kind: "set_due",
+          reply: reply || `Updated ${parsed.setDue.taskTitle}.`,
+          taskId: parsed.setDue.taskTitle,
+          dueAt: new Date(parsed.setDue.dueAt).toISOString(),
+        },
+        now,
+      );
     }
     if (parsed.kind === "answer" && reply) return { kind: "answer", reply };
     if (reply) return { kind: "clarify", reply };
@@ -519,6 +536,7 @@ function parseDue(text: string, now: Date): { day: Date; time: string } | null {
   const timeMatch = text.match(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?/);
   const time = timeMatch ? toClock(Number(timeMatch[1]), Number(timeMatch[2] || 0), timeMatch[3]) : "23:59";
   if (/\btoday\b/.test(text)) return { day: startOfDay(now), time };
+  if (/\byesterday\b/.test(text)) return { day: addDays(startOfDay(now), -1), time };
   if (/\btomorrow\b/.test(text)) return { day: addDays(startOfDay(now), 1), time };
   if (/\bnext week\b/.test(text)) return { day: addDays(startOfWeek(now), 7), time };
   for (const [name, index] of Object.entries(DAY_NAME)) {

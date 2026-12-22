@@ -8,6 +8,7 @@ import {
   PlanFallbackModal,
   StudyPlanModal,
 } from "@/components/StudyPlanModal";
+import { canSaveDueAt, isDueDateTimePast, PAST_DUE_INPUT_MESSAGE } from "@/lib/due";
 import { TASK_TYPES } from "@/lib/labels";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
@@ -72,9 +73,12 @@ export function TaskForm() {
     return () => window.clearInterval(timer);
   }, [phase]);
 
+  const dueInvalid = Boolean(dueAt) && isDueDateTimePast(dueAt);
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!title.trim() || !dueAt) return;
+    if (!canSaveDueAt(dueAt, new Date())) return;
 
     const exam = isExamType(type) || /\b(test|quiz|exam)\b/i.test(title);
     const minutes = Number.isFinite(estimatedMinutes) ? Math.max(10, estimatedMinutes) : exam ? 120 : 45;
@@ -203,14 +207,16 @@ export function TaskForm() {
               placeholder="Biology"
             />
           </label>
-          <label className="field">
+          <label className={`field ${dueInvalid ? "invalid" : ""}`}>
             Due
             <input
               type="datetime-local"
               value={dueAt}
               onChange={(event) => setDueAt(event.target.value)}
               required
+              aria-invalid={dueInvalid}
             />
+            {dueInvalid && <p className="due-error">{PAST_DUE_INPUT_MESSAGE}</p>}
           </label>
           <label className="field">
             Estimated minutes
@@ -263,7 +269,7 @@ export function TaskForm() {
           Split across multiple sittings
         </label>
 
-        <button className={`btn save mt-6 ${busy ? "save-busy" : ""}`} type="submit" disabled={busy}>
+        <button className={`btn save mt-6 ${busy ? "save-busy" : ""}`} type="submit" disabled={busy || dueInvalid}>
           {phase === "saving" && "Saving..."}
           {phase === "planning" && (
             <span className="save-plan-label">

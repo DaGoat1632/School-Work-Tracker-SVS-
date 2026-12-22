@@ -17,8 +17,47 @@ function clockToMin(text: string): number {
   return hours * 60 + minutes;
 }
 
+export const PAST_DUE_INPUT_MESSAGE =
+  "That date and time has already passed. Please pick a future one.";
+
+export const PAST_DUE_VOICE_MESSAGE = `${PAST_DUE_INPUT_MESSAGE} What day should it be due?`;
+
 export function isPastDue(dueAt: string, now = new Date()): boolean {
   return new Date(dueAt).getTime() < now.getTime();
+}
+
+/** Date and time together, in local time. Earlier today counts as past. */
+export function isDueDateTimePast(dueAt: string, now = new Date()): boolean {
+  const due = new Date(dueAt);
+  if (Number.isNaN(due.getTime())) return true;
+  return due.getTime() <= now.getTime();
+}
+
+function dueMinute(dueAt: string): number {
+  const due = new Date(dueAt);
+  if (Number.isNaN(due.getTime())) return Number.NaN;
+  return Math.floor(due.getTime() / 60_000);
+}
+
+export function isSameDueMinute(left: string, right: string): boolean {
+  return dueMinute(left) === dueMinute(right);
+}
+
+/** New due dates must be in the future. Keeping an existing past due date is allowed. */
+export function canSaveDueAt(dueAt: string, now = new Date(), previousDueAt?: string): boolean {
+  if (!isDueDateTimePast(dueAt, now)) return true;
+  return Boolean(previousDueAt && isSameDueMinute(previousDueAt, dueAt));
+}
+
+export function omitBlockedDueAt<T extends { dueAt?: string }>(
+  patch: T,
+  previousDueAt: string | undefined,
+  now = new Date(),
+): T {
+  if (!patch.dueAt || canSaveDueAt(patch.dueAt, now, previousDueAt)) return patch;
+  const next = { ...patch };
+  delete next.dueAt;
+  return next;
 }
 
 export function sessionEndMs(

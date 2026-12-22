@@ -5,7 +5,14 @@ import { useState } from "react";
 import { MoveDuePanel } from "@/components/MoveDuePanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
 import { TypeIcon } from "@/components/TypeIcon";
-import { hoursNeededLabel, isPastDue, pastDueDateLabel } from "@/lib/due";
+import {
+  canSaveDueAt,
+  hoursNeededLabel,
+  isDueDateTimePast,
+  isPastDue,
+  PAST_DUE_INPUT_MESSAGE,
+  pastDueDateLabel,
+} from "@/lib/due";
 import { isPlanStale } from "@/lib/planVersion";
 import { completedMinutes, remainingMinutes } from "@/lib/studySessions";
 import { homeworkBadge } from "@/lib/overview";
@@ -106,17 +113,21 @@ function TaskEditForm({
   const [className, setClassName] = useState(task.className);
   const [dueAt, setDueAt] = useState(toDateTimeLocal(task.dueAt));
   const [minutes, setMinutes] = useState(selectedHourMinutes(task.estimatedMinutes));
+  const [hoursTouched, setHoursTouched] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>(task.difficulty);
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
 
+  const dueUnchanged = toDateTimeLocal(task.dueAt) === dueAt;
+  const dueInvalid = Boolean(dueAt) && isDueDateTimePast(dueAt) && !dueUnchanged;
+
   function save() {
     if (!title.trim() || !dueAt) return;
+    if (!canSaveDueAt(dueAt, new Date(), task.dueAt)) return;
     onSave({
       title: title.trim(),
       className: className.trim(),
       dueAt: new Date(dueAt).toISOString(),
-      estimatedMinutes: minutes,
-      remainingMinutes: minutes,
+      ...(hoursTouched ? { estimatedMinutes: minutes, remainingMinutes: minutes } : {}),
       difficulty,
       priority,
     });
@@ -138,9 +149,15 @@ function TaskEditForm({
         <span>Subject</span>
         <input value={className} onChange={(event) => setClassName(event.target.value)} />
       </label>
-      <label className="hw-field">
+      <label className={`hw-field ${dueInvalid ? "invalid" : ""}`}>
         <span>Due</span>
-        <input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} />
+        <input
+          type="datetime-local"
+          value={dueAt}
+          onChange={(event) => setDueAt(event.target.value)}
+          aria-invalid={dueInvalid}
+        />
+        {dueInvalid && <p className="due-error">{PAST_DUE_INPUT_MESSAGE}</p>}
       </label>
       <div className="hw-field">
         <span>Difficulty</span>
@@ -180,7 +197,10 @@ function TaskEditForm({
               key={option.label}
               type="button"
               className={`hw-hour ${minutes === option.minutes ? "on" : ""}`}
-              onClick={() => setMinutes(option.minutes)}
+              onClick={() => {
+                setHoursTouched(true);
+                setMinutes(option.minutes);
+              }}
             >
               {option.label}
             </button>
@@ -191,7 +211,7 @@ function TaskEditForm({
         <button type="button" className="hw-cancel" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="hw-save">
+        <button type="submit" className="hw-save" disabled={dueInvalid}>
           Save changes
         </button>
       </div>
@@ -284,6 +304,10 @@ function TaskCard({
               <button type="button" className="hw-plan-btn" onClick={onTurnedIn}>
                 I turned it in
               </button>
+              <button type="button" className="hw-edit-btn" onClick={onEdit}>
+                <IconEdit />
+                Edit
+              </button>
               <button type="button" className="hw-remove-btn" onClick={onAskRemove}>
                 <IconTrash />
                 Remove
@@ -330,7 +354,7 @@ function TaskCard({
           )}
         </div>
       </div>
-      {editing && !task.completed && !pastDue && (
+      {editing && !task.completed && (
         <TaskEditForm task={task} onCancel={onCancelEdit} onSave={onSave} />
       )}
       {movingDue && pastDue && (

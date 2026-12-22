@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { IconMic } from "@/components/Icons";
+import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "@/lib/due";
 import { detectTimeConflicts } from "@/lib/planning";
 import { useStore } from "@/lib/store";
 import {
@@ -221,11 +222,15 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           message = `${intent.reply} That overlaps ${hits[0].left.title === intent.event.title ? hits[0].right.title : hits[0].left.title}.`;
         }
       }
-      if (intent.kind === "add_task") addTask(intent.task);
+      if (intent.kind === "add_task") {
+        const id = addTask(intent.task);
+        if (!id) message = PAST_DUE_VOICE_MESSAGE;
+      }
       if (intent.kind === "set_due") {
         const task = taskByIdOrName(state, intent.taskId);
-        if (task) updateTask(task.id, { dueAt: intent.dueAt });
-        else message = "I couldn't find that assignment to change the due date.";
+        if (!task) message = "I couldn't find that assignment to change the due date.";
+        else if (isDueDateTimePast(intent.dueAt)) message = PAST_DUE_VOICE_MESSAGE;
+        else updateTask(task.id, { dueAt: intent.dueAt });
       }
       setReply(message);
       pendingSpeakRef.current = message;

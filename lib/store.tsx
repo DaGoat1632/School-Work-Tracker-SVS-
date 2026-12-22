@@ -25,7 +25,7 @@ import {
   dismissSessionDonePrompt as dismissSessionDonePromptState,
   toggleSessionCompleted as toggleSessionCompletedState,
 } from "./studySessions";
-import { dropInvalidStudySessions, isPastDue } from "./due";
+import { dropInvalidStudySessions, isDueDateTimePast, isPastDue, omitBlockedDueAt } from "./due";
 import { isPlanStale, migrateStaleUnscheduledPlans, stampPlanVersion } from "./planVersion";
 import { uid } from "./time";
 import { DEFAULT_PREFERENCES } from "./types";
@@ -300,6 +300,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       state,
       hydrated,
       addTask: (input) => {
+        if (isDueDateTimePast(input.dueAt)) return "";
         const id = uid();
         setState((current) =>
           runPlan({
@@ -334,6 +335,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateTask: (id, patch) => {
         setState((current) => {
           const previous = current.tasks.find((task) => task.id === id);
+          patch = omitBlockedDueAt(patch, previous?.dueAt);
           const dueChanged = Boolean(previous && patch.dueAt && patch.dueAt !== previous.dueAt);
           const hoursChanged = Boolean(
             previous &&
