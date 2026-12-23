@@ -1,7 +1,7 @@
 "use client";
 
 import { TypeIcon } from "@/components/TypeIcon";
-import { formatClockRange, formatDuration } from "@/lib/format";
+import { formatClockRange, scheduleTypeLine } from "@/lib/format";
 import { TASK_TYPES } from "@/lib/labels";
 import { freeMinutesLabel } from "@/lib/overview";
 import { listDayOverlaps, scheduleForWeekPanel, type DayScheduleRow } from "@/lib/schedule";
@@ -81,11 +81,7 @@ export function ScheduleEventCard({
             )}
             <p className="day-card-title">{title}</p>
             {time ? <p className="day-card-time">{time}</p> : null}
-            <p className="day-card-meta">
-              {typeLabel}
-              {minutes > 0 ? ` · ${formatDuration(minutes)}` : ""}
-              {conflict ? " · conflict" : ""}
-            </p>
+            <p className="day-card-meta">{scheduleTypeLine(typeLabel, minutes, Boolean(time), conflict)}</p>
             {row.kind === "study" && row.sessionId && !row.taskCompleted && (
               <button
                 type="button"

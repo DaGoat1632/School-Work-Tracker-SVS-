@@ -30,6 +30,19 @@ export function formatDuration(minutes: number): string {
   return `${hours}h ${rest}m`;
 }
 
+/** Type line under a schedule card. Skip hours when the clock range is already shown. */
+export function scheduleTypeLine(
+  typeLabel: string,
+  minutes: number,
+  hasTimeRange: boolean,
+  conflict = false,
+): string {
+  const parts = [typeLabel];
+  if (!hasTimeRange && minutes > 0) parts.push(formatDuration(minutes));
+  if (conflict) parts.push("conflict");
+  return parts.join(" · ");
+}
+
 /** "4h 35m" — never a decimal like 4.5h. */
 export function formatHoursMinutes(minutes: number): string {
   const mins = Math.max(0, Math.round(minutes));

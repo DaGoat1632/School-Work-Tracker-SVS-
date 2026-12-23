@@ -166,7 +166,7 @@ export function ScheduleRows({
               <p className="week-name">{row.title}</p>
               {row.travelHint ? (
                 <p className="day-travel-hint">{row.travelHint}</p>
-              ) : (
+              ) : showRange ? null : (
                 <p className="week-detail">{detail}</p>
               )}
             </div>

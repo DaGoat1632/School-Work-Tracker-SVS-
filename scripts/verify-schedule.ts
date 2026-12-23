@@ -5,7 +5,7 @@ import {
   scheduleForMonthPanel,
   scheduleForWeekPanel,
 } from "../lib/schedule";
-import { hoursLeftLabel } from "../lib/format";
+import { hoursLeftLabel, scheduleTypeLine } from "../lib/format";
 import { dropInvalidStudySessions, hoursNeededLabel, isPastDue } from "../lib/due";
 import { getActiveNav } from "../lib/nav";
 import { assertPlanBeforeDue, buildLocalStudyPlan, windowsForTask } from "../lib/placeStudyPlan";
@@ -335,6 +335,18 @@ assert(
 assert(
   "homework card uses left of estimate",
   hoursLeftLabel(150, 240) === "2h 30m left of 4h",
+);
+assert(
+  "week school card hides hours when the clock range is shown",
+  scheduleTypeLine("School", 430, true) === "School",
+);
+assert(
+  "hours stay when there is no clock range",
+  scheduleTypeLine("School", 430, false) === "School · 7h 10m",
+);
+assert(
+  "conflict stays on the type line",
+  scheduleTypeLine("School", 430, true, true) === "School · conflict",
 );
 assert(
   "uncheck restores remaining time",
