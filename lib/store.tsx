@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -18,6 +19,8 @@ import {
   keepCompletedReplaceOpen,
   remainingMinutes,
   confirmTaskComplete as confirmTaskCompleteState,
+  uncompleteTask,
+  sessionIsScheduled,
   dismissCompletePrompt as dismissCompletePromptState,
   requestCompleteConfirm as requestCompleteConfirmState,
   clickSessionDone as clickSessionDoneState,
@@ -26,8 +29,9 @@ import {
   toggleSessionCompleted as toggleSessionCompletedState,
 } from "./studySessions";
 import { dropInvalidStudySessions, isDueDateTimePast, isPastDue, omitBlockedDueAt } from "./due";
+import { findConflicts } from "./planning";
 import { isPlanStale, migrateStaleUnscheduledPlans, stampPlanVersion } from "./planVersion";
-import { uid } from "./time";
+import { addDays, startOfDay, uid } from "./time";
 import { allowGrokVoice } from "./grokVoice";
 import { clampVoiceRate } from "./speech";
 import { DEFAULT_PREFERENCES } from "./types";
@@ -57,6 +61,7 @@ const EMPTY_STATE: AppState = {
 };
 
 const STORAGE_KEY = "stride-student-planner-v2";
+const REMOVE_UNDO_MS = 10_000;
 
 const DROP_TASK_TITLES = new Set([
   "algebra worksheet 4.2",
@@ -133,6 +138,8 @@ type StoreValue = {
   confirmTaskComplete: (taskId: string) => void;
   dismissCompletePrompt: (taskId: string) => void;
   requestCompleteConfirm: (taskId: string) => void;
+  removedUndoTitle: string | null;
+  undoRemove: () => void;
 };
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -173,7 +180,7 @@ function fitSavedStudyPlans(state: AppState): AppState {
   let sessions = [...(state.studySessions ?? [])];
   const tasks = state.tasks.map((task) => {
     if (!task.aiPlan?.plan?.length) return task;
-    if (isPlanStale(task.aiPlan) || isPastDue(task.dueAt)) return task;
+    if (task.completed || isPlanStale(task.aiPlan) || isPastDue(task.dueAt)) return task;
     const placed = placedPlanForTask({ ...state, studySessions: sessions }, task, task.aiPlan);
     if (task.planAddedToSchedule || sessions.some((session) => session.taskId === task.id)) {
       const previous = sessions.filter((session) => session.taskId === task.id);
@@ -221,6 +228,25 @@ function fitSavedStudyPlans(state: AppState): AppState {
   };
 }
 
+function restoreSessionsAfterUncomplete(state: AppState, taskId: string): AppState {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || task.completed) return state;
+  const mine = (state.studySessions ?? []).filter(
+    (session) => session.taskId === taskId && sessionIsScheduled(session) && !session.completed,
+  );
+  const left = remainingMinutes(task, state.studySessions ?? []);
+  if (mine.length === 0 && left >= 15 && task.aiPlan?.plan?.length) {
+    return fitSavedStudyPlans(state);
+  }
+  if (mine.length === 0) return state;
+  const now = new Date();
+  const ids = new Set(mine.map((session) => session.id));
+  const clash = findConflicts(state, addDays(startOfDay(now), -1), addDays(startOfDay(now), 21)).some(
+    (hit) => ids.has(hit.left.id) || ids.has(hit.right.id),
+  );
+  return clash ? fitSavedStudyPlans(state) : state;
+}
+
 function withSchoolHours(state: AppState): AppState {
   if (state.events.some((event) => event.category === "school")) return state;
   const school = createSeedState().events.find((event) => event.category === "school");
@@ -261,6 +287,7 @@ function loadState(): AppState {
         userId: session.userId || "local",
         completed: Boolean(session.completed),
         skipped: Boolean(session.skipped),
+        parkedByComplete: Boolean(session.parkedByComplete),
       })),
       tasks: (parsed.tasks ?? seed.tasks).map((task) => ({
         ...task,
@@ -292,6 +319,29 @@ function loadState(): AppState {
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(() => createSeedState());
   const [hydrated, setHydrated] = useState(false);
+  const [removedUndoTitle, setRemovedUndoTitle] = useState<string | null>(null);
+  const removedSnapshot = useRef<{ task: Task; sessions: StudySession[] } | null>(null);
+  const removeUndoTimer = useRef<number | null>(null);
+
+  function clearRemovedUndo() {
+    if (removeUndoTimer.current != null) {
+      window.clearTimeout(removeUndoTimer.current);
+      removeUndoTimer.current = null;
+    }
+    removedSnapshot.current = null;
+    setRemovedUndoTitle(null);
+  }
+
+  function armRemovedUndo(task: Task, sessions: StudySession[]) {
+    if (removeUndoTimer.current != null) window.clearTimeout(removeUndoTimer.current);
+    removedSnapshot.current = { task, sessions };
+    setRemovedUndoTitle(task.title);
+    removeUndoTimer.current = window.setTimeout(() => {
+      removedSnapshot.current = null;
+      setRemovedUndoTitle(null);
+      removeUndoTimer.current = null;
+    }, REMOVE_UNDO_MS);
+  }
 
   useEffect(() => {
     setState(loadState());
@@ -358,6 +408,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               !("completed" in patch),
           );
           const replan = dueChanged || hoursChanged || remainingChanged;
+          if (previous?.completed && patch.completed === false) {
+            return runPlan(
+              restoreSessionsAfterUncomplete(
+                dropInvalidStudySessions(uncompleteTask(current, id, patch.remainingMinutes)),
+                id,
+              ),
+            );
+          }
           const tasks = current.tasks.map((task) =>
             task.id === id
               ? {
@@ -384,15 +442,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       removeTask: (id) => {
+        const task = state.tasks.find((item) => item.id === id);
+        if (task) {
+          armRemovedUndo(
+            task,
+            state.studySessions.filter((session) => session.taskId === id),
+          );
+        }
         setState((current) =>
           runPlan({
             ...current,
             blocks: [],
             warnings: [],
-            tasks: current.tasks.filter((task) => task.id !== id),
+            tasks: current.tasks.filter((item) => item.id !== id),
             studySessions: current.studySessions.filter((session) => session.taskId !== id),
           }),
         );
+      },
+      undoRemove: () => {
+        const snapshot = removedSnapshot.current;
+        if (!snapshot) return;
+        clearRemovedUndo();
+        setState((current) => {
+          if (current.tasks.some((task) => task.id === snapshot.task.id)) return current;
+          return runPlan({
+            ...current,
+            blocks: [],
+            warnings: [],
+            tasks: [...current.tasks, snapshot.task],
+            studySessions: [...current.studySessions, ...snapshot.sessions],
+          });
+        });
       },
       saveAiPlan: (taskId, plan) => {
         setState((current) => {
@@ -590,7 +670,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       generatePlan: () => setState((current) => runPlan({ ...current, blocks: [] })),
       replan: () => setState((current) => runPlan(current)),
-      resetDemo: () => setState(createSeedState()),
+      resetDemo: () => {
+        clearRemovedUndo();
+        setState(createSeedState());
+      },
       dismissNotification: (id) => {
         setState((current) => ({
           ...current,
@@ -600,7 +683,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }));
       },
       confirmTaskComplete: (taskId) => {
-        setState((current) => confirmTaskCompleteState(current, taskId));
+        setState((current) => runPlan(confirmTaskCompleteState(current, taskId)));
       },
       dismissCompletePrompt: (taskId) => {
         setState((current) => dismissCompletePromptState(current, taskId));
@@ -608,8 +691,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       requestCompleteConfirm: (taskId) => {
         setState((current) => requestCompleteConfirmState(current, taskId));
       },
+      removedUndoTitle,
     }),
-    [state, hydrated],
+    [state, hydrated, removedUndoTitle],
   );
 
   return (

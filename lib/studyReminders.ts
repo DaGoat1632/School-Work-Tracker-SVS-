@@ -19,7 +19,7 @@ export function studySessionReminders(
   const yesterdayKey = toISODate(addDays(startOfDay(now), -1));
 
   for (const session of state.studySessions ?? []) {
-    if (session.completed) continue;
+    if (session.completed || session.parkedByComplete) continue;
     const task = state.tasks.find((item) => item.id === session.taskId);
     if (!task || task.completed || isPastDue(task.dueAt, now)) continue;
     const name = task.title;

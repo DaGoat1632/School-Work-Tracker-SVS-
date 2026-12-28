@@ -124,6 +124,7 @@ export function windowsForTask(input: {
   events: FixedEvent[];
   studySessions?: (Pick<StudySession, "dateKey" | "startMin" | "endMin" | "taskId"> & {
     completed?: boolean;
+    parkedByComplete?: boolean;
   })[];
   now?: Date;
 }): FreeWindow[] {
@@ -132,7 +133,8 @@ export function windowsForTask(input: {
   if (due.getTime() <= now.getTime()) return [];
   const exam = isExamTask(input.task);
   const busy = (input.studySessions ?? []).filter(
-    (session) => session.taskId !== input.task.id || session.completed,
+    (session) =>
+      !session.parkedByComplete && (session.taskId !== input.task.id || session.completed),
   );
   const exclude: string[] = [];
   if (exam) exclude.push(toISODate(due));

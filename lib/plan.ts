@@ -137,7 +137,14 @@ export function weekLoad(
       });
     });
     for (const session of state.studySessions) {
-      if (session.dateKey !== dateKey || session.completed || session.skipped) continue;
+      if (
+        session.dateKey !== dateKey ||
+        session.completed ||
+        session.skipped ||
+        session.parkedByComplete
+      ) {
+        continue;
+      }
       spans.push({
         start: Math.max(session.startMin, windowStart),
         end: Math.min(session.endMin, AFTER_SCHOOL_END),

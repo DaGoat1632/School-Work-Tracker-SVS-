@@ -259,6 +259,7 @@ export function studySessionsFromPlan(
       tip: session.tip,
       completed: false,
       skipped: false,
+      parkedByComplete: false,
     };
   });
 }

@@ -23,6 +23,8 @@ import {
   requestCompleteConfirm,
   taskAwaitingCompleteConfirm,
   toggleSessionCompleted,
+  confirmTaskComplete,
+  uncompleteTask,
 } from "../lib/studySessions";
 import {
   addDays,
@@ -812,6 +814,27 @@ void (async () => {
   globalThis.fetch = originalFetch;
   assert("past-due task returns blocked: pastDue", blocked.blocked === "pastDue");
   assert("past-due planning makes no AI call", fetchCalls.length === 0);
+
+  const markedDone = confirmTaskComplete(fixture, "history");
+  assert(
+    "marking the task done parks leftover study blocks",
+    markedDone.studySessions.find((session) => session.id === "sess-history")?.parkedByComplete ===
+      true && markedDone.tasks.find((item) => item.id === "history")?.completed === true,
+  );
+  assert(
+    "parked blocks leave the week board",
+    !scheduleForWeekPanel(markedDone, tuesday).rows.some((row) => row.sessionId === "sess-history"),
+  );
+  const reopened = uncompleteTask(markedDone, "history");
+  assert(
+    "unchecking done restores leftover study blocks",
+    reopened.studySessions.find((session) => session.id === "sess-history")?.parkedByComplete ===
+      false && reopened.tasks.find((item) => item.id === "history")?.completed === false,
+  );
+  assert(
+    "restored blocks show on the week board",
+    scheduleForWeekPanel(reopened, tuesday).rows.some((row) => row.sessionId === "sess-history"),
+  );
 
   if (failures.length) {
     console.error(failures.join("\n"));

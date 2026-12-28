@@ -14,6 +14,7 @@ import {
 } from "@/components/Icons";
 import { CompleteTaskPrompt } from "@/components/CompleteTaskPrompt";
 import { SessionDonePrompt } from "@/components/SessionDonePrompt";
+import { UndoToast } from "@/components/UndoToast";
 import { useVoiceUi, VoiceUiProvider } from "@/components/VoiceAssistant";
 import { getActiveNav, NAV_ITEMS } from "@/lib/nav";
 import { useStore } from "@/lib/store";
@@ -169,6 +170,7 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
           <>
             <CompleteTaskPrompt />
             <SessionDonePrompt />
+            <UndoToast />
           </>
         ) : null}
       </div>

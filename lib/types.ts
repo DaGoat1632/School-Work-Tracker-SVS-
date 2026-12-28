@@ -96,6 +96,7 @@ export type StudySession = {
   tip: string;
   completed: boolean;
   skipped: boolean;
+  parkedByComplete?: boolean;
 };
 
 export type Task = {
