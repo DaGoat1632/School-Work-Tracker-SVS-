@@ -570,7 +570,7 @@ export default function HomeworkPage() {
               Remove this task?
             </p>
             <p className="hw-remove-body">
-              This will permanently delete the task and its study plan. This cannot be undone.
+              This deletes the task and its study plan. You can undo for a few seconds after.
             </p>
             <p className="hw-remove-pill">{removeTaskItem.title}</p>
             <div className="hw-remove-actions">

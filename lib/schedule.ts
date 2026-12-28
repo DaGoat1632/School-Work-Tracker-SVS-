@@ -98,7 +98,11 @@ export function getDayDotStatus(
     (task) => !task.completed && toISODate(new Date(task.dueAt)) === dayKey,
   );
   const study = (state.studySessions ?? []).some(
-    (session) => session.dateKey === dayKey && !session.skipped && session.endMin > session.startMin,
+    (session) =>
+      session.dateKey === dayKey &&
+      !session.skipped &&
+      !session.parkedByComplete &&
+      session.endMin > session.startMin,
   );
   if (due || study) return "amber";
 
@@ -210,7 +214,10 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
 
   const sessions = (state.studySessions ?? []).filter(
     (session: StudySession) =>
-      session.dateKey === dayKey && !session.skipped && session.endMin > session.startMin,
+      session.dateKey === dayKey &&
+      !session.skipped &&
+      !session.parkedByComplete &&
+      session.endMin > session.startMin,
   );
   for (const session of sessions) {
     const task = (state.tasks ?? []).find((item) => item.id === session.taskId);

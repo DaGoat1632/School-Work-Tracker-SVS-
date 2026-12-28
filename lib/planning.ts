@@ -240,7 +240,7 @@ function occupanciesForSessions(
 ): Occupancy[] {
   const key = toISODate(day);
   return sessions
-    .filter((session) => !session.skipped && session.dateKey === key)
+    .filter((session) => !session.skipped && !session.parkedByComplete && session.dateKey === key)
     .map((session) => {
       const name = taskTitles[session.taskId] || session.focus || "Study session";
       return {
@@ -300,6 +300,7 @@ function conflictSourceKey(state: Pick<AppState, "events" | "studySessions">) {
       session.startMin,
       session.endMin,
       Boolean(session.skipped),
+      Boolean(session.parkedByComplete),
     ]),
   });
 }

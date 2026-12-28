@@ -4,6 +4,12 @@ export function sessionMinutes(session: Pick<StudySession, "startMin" | "endMin"
   return Math.max(0, session.endMin - session.startMin);
 }
 
+export function sessionIsScheduled(
+  session: Pick<StudySession, "skipped"> & { parkedByComplete?: boolean },
+): boolean {
+  return !session.skipped && !session.parkedByComplete;
+}
+
 export function completedMinutes(
   taskId: string,
   sessions: Pick<StudySession, "taskId" | "completed" | "skipped" | "startMin" | "endMin">[],
@@ -45,7 +51,10 @@ function withRemainingPrompt(
 
 export function openSessionsForTask(state: AppState, taskId: string): StudySession[] {
   return (state.studySessions ?? []).filter(
-    (session) => session.taskId === taskId && !session.completed && !session.skipped,
+    (session) =>
+      session.taskId === taskId &&
+      !session.completed &&
+      sessionIsScheduled(session),
   );
 }
 
@@ -107,6 +116,7 @@ export function carrySessionProgress(
       id: prior.id,
       completed: Boolean(prior.completed),
       skipped: Boolean(prior.skipped),
+      parkedByComplete: Boolean(prior.parkedByComplete),
     };
   });
 }
@@ -143,9 +153,28 @@ export function confirmTaskComplete(state: AppState, taskId: string): AppState {
     tasks: state.tasks.map((task) =>
       task.id === taskId ? { ...task, completed: true, remainingMinutes: 0 } : task,
     ),
-    studySessions: (state.studySessions ?? []).filter(
-      (session) => session.taskId !== taskId || session.completed,
+    studySessions: (state.studySessions ?? []).map((session) =>
+      session.taskId === taskId && !session.completed
+        ? { ...session, parkedByComplete: true }
+        : session,
     ),
+  };
+}
+
+export function uncompleteTask(state: AppState, taskId: string, remaining?: number): AppState {
+  const studySessions = (state.studySessions ?? []).map((session) =>
+    session.taskId === taskId && session.parkedByComplete
+      ? { ...session, parkedByComplete: false }
+      : session,
+  );
+  return {
+    ...state,
+    studySessions,
+    tasks: state.tasks.map((task) => {
+      if (task.id !== taskId) return task;
+      const left = remaining ?? remainingMinutes(task, studySessions);
+      return { ...task, completed: false, remainingMinutes: left };
+    }),
   };
 }
 
