@@ -308,10 +308,6 @@ function TaskCard({
                 <IconEdit />
                 Edit
               </button>
-              <button type="button" className="hw-remove-btn" onClick={onAskRemove}>
-                <IconTrash />
-                Remove
-              </button>
             </>
           )}
           {!task.completed && !pastDue && (
@@ -346,12 +342,10 @@ function TaskCard({
               </button>
             </>
           )}
-          {task.completed && (
-            <button type="button" className="hw-remove-btn" onClick={onAskRemove}>
-              <IconTrash />
-              Remove
-            </button>
-          )}
+          <button type="button" className="hw-remove-btn" onClick={onAskRemove}>
+            <IconTrash />
+            Remove
+          </button>
         </div>
       </div>
       {editing && !task.completed && (
