@@ -3,7 +3,7 @@ import { dayWorkCap, remainingDayBudget } from "./dayBudget";
 import { formatClock } from "./format";
 import { getFreeWindows } from "./freeWindows";
 import { sessionHoldsTime, unscheduledMinutes } from "./studySessions";
-import { addDays, formatWeekday, minutesFromMidnight, parseISODate, startOfDay, toISODate } from "./time";
+import { formatWeekday, minutesFromMidnight, parseISODate, startOfDay, toISODate } from "./time";
 import type { AppState, Task, Warning } from "./types";
 
 export type OverflowWarning = {
@@ -115,7 +115,11 @@ export function extraStudyOffer(task: Task, state: AppState, now = new Date()): 
   if (missing < 15) return null;
   const extras = extrasOf(state);
   const due = startOfDay(new Date(task.dueAt));
-  for (let cursor = startOfDay(now); cursor.getTime() <= due.getTime(); cursor = addDays(cursor, 1)) {
+  for (
+    let cursor = startOfDay(now);
+    cursor.getTime() <= due.getTime();
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1)
+  ) {
     const dateKey = toISODate(cursor);
     if (dateKey === toISODate(due) && new Date(task.dueAt).getHours() * 60 + new Date(task.dueAt).getMinutes() <= 15 * 60 + 10) {
       continue;

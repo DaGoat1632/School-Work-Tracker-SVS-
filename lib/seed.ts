@@ -103,5 +103,6 @@ export function createSeedState(): AppState {
     dismissedCompletePromptIds: [],
     completePromptTaskId: null,
     sessionDonePromptId: null,
+    extraStudyMinutesByDate: {},
   };
 }

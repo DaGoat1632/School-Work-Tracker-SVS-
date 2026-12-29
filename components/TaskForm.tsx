@@ -126,17 +126,25 @@ export function TaskForm() {
     setPhase("saving");
     await pause(400);
 
-    const id = addTask({
-      title: pending.title,
-      className: pending.className,
-      type: pending.type,
-      dueAt: pending.dueAt,
-      estimatedMinutes: pending.estimatedMinutes,
-      difficulty: pending.difficulty,
-      priority: pending.priority,
-      canSplit: pending.canSplit,
-      steps: pending.steps,
-    });
+    let id = "";
+    try {
+      id = addTask({
+        title: pending.title,
+        className: pending.className,
+        type: pending.type,
+        dueAt: pending.dueAt,
+        estimatedMinutes: pending.estimatedMinutes,
+        difficulty: pending.difficulty,
+        priority: pending.priority,
+        canSplit: pending.canSplit,
+        steps: pending.steps,
+      });
+    } catch (error) {
+      console.error("Add task error:", error);
+      savingRef.current = false;
+      setPhase("idle");
+      return;
+    }
     if (!id) {
       savingRef.current = false;
       setPhase("idle");

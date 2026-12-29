@@ -1,12 +1,5 @@
-"use client";
-
-import { HomeDashboard } from "@/components/HomeDashboard";
-import { HydrateGate } from "@/components/HydrateGate";
+import { ClientHomeDashboard } from "@/components/ClientOnlyScreens";
 
 export default function HomePage() {
-  return (
-    <HydrateGate>
-      <HomeDashboard />
-    </HydrateGate>
-  );
+  return <ClientHomeDashboard />;
 }

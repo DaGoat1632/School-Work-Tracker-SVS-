@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { ClientErrorBoundary } from "@/components/ClientErrorBoundary";
 import {
   IconActivity,
   IconBell,
@@ -92,8 +94,12 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
   const voice = useVoiceUi();
   const search = useSearchParams();
   const { state, hydrated } = useStore();
+  const [clockReady, setClockReady] = useState(false);
+  useEffect(() => {
+    setClockReady(true);
+  }, []);
   const name = state.preferences.studentName || "there";
-  const copy = pageCopy(pathname, name, search, hydrated);
+  const copy = pageCopy(pathname, name, search, clockReady);
   const initial = name.slice(0, 1).toUpperCase();
 
   return (
@@ -171,7 +177,9 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <div className="main">{children}</div>
+        <div className="main">
+          <ClientErrorBoundary>{children}</ClientErrorBoundary>
+        </div>
         {hydrated ? (
           <>
             <CompleteTaskPrompt />

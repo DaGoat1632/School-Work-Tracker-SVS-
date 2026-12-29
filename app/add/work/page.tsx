@@ -1,12 +1,5 @@
-"use client";
-
-import { HydrateGate } from "@/components/HydrateGate";
-import { TaskForm } from "@/components/TaskForm";
+import { ClientTaskForm } from "@/components/ClientOnlyScreens";
 
 export default function AddWorkPage() {
-  return (
-    <HydrateGate>
-      <TaskForm />
-    </HydrateGate>
-  );
+  return <ClientTaskForm />;
 }

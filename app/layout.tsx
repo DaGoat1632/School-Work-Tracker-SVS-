@@ -4,6 +4,8 @@ import "./globals.css";
 import { StoreProvider } from "@/lib/store";
 import { AppShell } from "@/components/AppShell";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Schedi",
   description:
@@ -16,8 +18,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body>
+    <html lang="en" suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <StoreProvider>
           <Suspense fallback={<p className="text-[var(--ink-soft)]">Loading…</p>}>
             <AppShell>{children}</AppShell>
