@@ -37,9 +37,27 @@ export function completedMinutes(
 }
 
 export function remainingMinutes(
-  task: Pick<Task, "id" | "estimatedMinutes">,
-  sessions: Pick<StudySession, "taskId" | "completed" | "skipped" | "startMin" | "endMin">[],
+  task: Pick<Task, "id" | "estimatedMinutes"> & { steps?: { id: string; completed: boolean; estimatedMinutes: number }[] },
+  sessions: (Pick<StudySession, "taskId" | "completed" | "skipped" | "startMin" | "endMin"> & {
+    stepId?: string;
+  })[],
 ): number {
+  if (task.steps?.length) {
+    const open = task.steps.filter((step) => !step.completed);
+    const openIds = new Set(open.map((step) => step.id));
+    const openMin = open.reduce((sum, step) => sum + Math.max(0, step.estimatedMinutes), 0);
+    const doneOnOpen = sessions
+      .filter(
+        (session) =>
+          session.taskId === task.id &&
+          session.completed &&
+          !session.skipped &&
+          session.stepId &&
+          openIds.has(session.stepId),
+      )
+      .reduce((sum, session) => sum + sessionMinutes(session), 0);
+    return Math.max(0, openMin - doneOnOpen);
+  }
   return Math.max(0, (task.estimatedMinutes || 0) - completedMinutes(task.id, sessions));
 }
 

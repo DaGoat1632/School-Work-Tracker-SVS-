@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DuplicateTaskModal } from "@/components/DuplicateTaskModal";
+import { ProjectStepsEditor } from "@/components/ProjectStepsEditor";
 import { IconMic } from "@/components/Icons";
 import { useVoiceUi } from "@/components/VoiceAssistant";
 import {
@@ -18,7 +19,8 @@ import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { isExamType } from "@/lib/freeWindows";
 import { useStore } from "@/lib/store";
 import type { NoTimeReason } from "@/lib/placeStudyPlan";
-import type { AiStudyPlan, Difficulty, Task, TaskPriority, TaskType } from "@/lib/types";
+import { alignStepMinutes, clampStepsBeforeDue, suggestProjectSteps } from "@/lib/projectSteps";
+import type { AiStudyPlan, Difficulty, ProjectStep, Task, TaskPriority, TaskType } from "@/lib/types";
 
 type SavePhase = "idle" | "saving" | "planning";
 type AfterSave =
@@ -62,6 +64,7 @@ type PendingTask = {
   difficulty: Difficulty;
   priority: TaskPriority;
   canSplit: boolean;
+  steps?: ProjectStep[];
 };
 
 export function TaskForm() {
@@ -81,6 +84,8 @@ export function TaskForm() {
   const [dots, setDots] = useState(1);
   const [afterSave, setAfterSave] = useState<AfterSave | null>(null);
   const [duplicate, setDuplicate] = useState<{ existing: Task; pending: PendingTask } | null>(null);
+  const [steps, setSteps] = useState<ProjectStep[]>([]);
+  const stepsTouched = useRef(false);
 
   useEffect(() => {
     if (phase !== "planning") {
@@ -90,6 +95,24 @@ export function TaskForm() {
     const timer = window.setInterval(() => setDots((count) => (count % 3) + 1), 420);
     return () => window.clearInterval(timer);
   }, [phase]);
+
+  useEffect(() => {
+    if (type !== "project" || !dueAt) return;
+    const dueIso = new Date(dueAt).toISOString();
+    if (!Number.isFinite(new Date(dueIso).getTime())) return;
+    if (!stepsTouched.current) {
+      setSteps(
+        suggestProjectSteps({
+          dueAt: dueIso,
+          estimatedMinutes: estimatedMinutes || 120,
+        }),
+      );
+      return;
+    }
+    setSteps((current) =>
+      clampStepsBeforeDue(alignStepMinutes(current, estimatedMinutes || 120), dueIso),
+    );
+  }, [type, dueAt, estimatedMinutes]);
 
   const dueInvalid = Boolean(dueAt) && isDueDateTimePast(dueAt);
 
@@ -108,6 +131,7 @@ export function TaskForm() {
       difficulty: pending.difficulty,
       priority: pending.priority,
       canSplit: pending.canSplit,
+      steps: pending.steps,
     });
     if (!id) {
       savingRef.current = false;
@@ -132,6 +156,16 @@ export function TaskForm() {
     setTitle("");
     setClassName("");
     setEstimatedMinutes(pending.type === "project" ? 120 : 45);
+    stepsTouched.current = false;
+    if (pending.type === "project") {
+      setSteps([]);
+    }
+    if (pending.steps?.length) {
+      savingRef.current = false;
+      setPhase("idle");
+      router.push("/homework");
+      return;
+    }
     setPhase("planning");
 
     try {
@@ -179,6 +213,10 @@ export function TaskForm() {
       difficulty,
       priority: exam ? (priority === "low" ? "medium" : priority) : priority,
       canSplit: split,
+      steps:
+        type === "project"
+          ? clampStepsBeforeDue(alignStepMinutes(steps, minutes), dueIso)
+          : undefined,
     };
     const existing = findDuplicateTask(state.tasks, pending);
     if (existing) {
@@ -234,7 +272,10 @@ export function TaskForm() {
                   setCanSplit(true);
                   if (priority === "low") setPriority("medium");
                 }
-                if (item.value === "project") setEstimatedMinutes(120);
+                if (item.value === "project") {
+                  setEstimatedMinutes(120);
+                  stepsTouched.current = false;
+                }
               }}
             >
               {item.label}
@@ -302,6 +343,20 @@ export function TaskForm() {
             </button>
           ))}
         </div>
+
+        {type === "project" && steps.length > 0 && (
+          <div className="mt-5">
+            <ProjectStepsEditor
+              steps={steps}
+              dueAt={new Date(dueAt).toISOString()}
+              totalMinutes={estimatedMinutes || 120}
+              onChange={(next) => {
+                stepsTouched.current = true;
+                setSteps(next);
+              }}
+            />
+          </div>
+        )}
 
         <label className="mt-4 flex items-center gap-2 text-sm">
           <input

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { ProjectStepsPanel } from "@/components/ProjectStepsPanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { isExamType } from "@/lib/freeWindows";
@@ -13,7 +14,7 @@ import { formatDue } from "@/lib/time";
 
 export default function TaskDetailPage() {
   const params = useParams<{ id: string }>();
-  const { state, addPlanToSchedule, saveAiPlan, clickSessionDone } = useStore();
+  const { state, addPlanToSchedule, saveAiPlan, clickSessionDone, toggleProjectStep } = useStore();
   const task = state.tasks.find((item) => item.id === params.id);
   const sessions = state.studySessions.filter((session) => session.taskId === params.id);
   const [busy, setBusy] = useState(false);
@@ -54,6 +55,15 @@ export default function TaskDetailPage() {
         {task.className || "General"} · Due {formatDue(task.dueAt)}
         {isExamType(task.type) ? " · 2h prep" : ""}
       </p>
+
+      {task.steps && task.steps.length > 0 && (
+        <section className="card p-5">
+          <ProjectStepsPanel
+            steps={task.steps}
+            onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
+          />
+        </section>
+      )}
 
       {stale && (
         <div className="home-warn flex flex-wrap items-center justify-between gap-2">

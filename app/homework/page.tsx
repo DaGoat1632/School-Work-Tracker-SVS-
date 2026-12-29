@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { MoveDuePanel } from "@/components/MoveDuePanel";
+import { ProjectStepsPanel } from "@/components/ProjectStepsPanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
 import { TypeIcon } from "@/components/TypeIcon";
 import {
@@ -262,7 +263,7 @@ function TaskCard({
   onPickDue: (iso: string) => void;
   onTurnedIn: () => void;
 }) {
-  const { state } = useStore();
+  const { state, toggleProjectStep } = useStore();
   const badge = task.completed ? "OK" : homeworkBadge(task, state, now);
   const plan = createTaskPlan(task, state, now);
   const pastDue = !task.completed && isPastDue(task.dueAt, now);
@@ -270,7 +271,9 @@ function TaskCard({
     !task.completed && !pastDue && (plan.track === "at_risk" || plan.track === "overdue")
       ? "Not enough open time before this is due."
       : null;
-  const hasPlan = Boolean(task.aiPlan?.plan?.length);
+  const hasPlan =
+    Boolean(task.aiPlan?.plan?.length) ||
+    state.studySessions.some((session) => session.taskId === task.id && !session.skipped);
   const stale = isPlanStale(task.aiPlan);
   const urgent = badge === "Urgent" && !task.completed && !pastDue;
 
@@ -300,6 +303,9 @@ function TaskCard({
           {warn && <p className="task-warn">{warn}</p>}
           {pastDue && <p className="past-due-tag">Past due since {pastDueDateLabel(task.dueAt)}</p>}
           {stale && !pastDue && <p className="task-warn">This plan is out of date</p>}
+          {task.steps && task.steps.length > 0 && (
+            <ProjectStepsPanel steps={task.steps} onToggle={(stepId) => toggleProjectStep(task.id, stepId)} />
+          )}
         </div>
         <div className="hw-actions">
           {!task.completed && pastDue && (
@@ -484,7 +490,7 @@ export default function HomeworkPage() {
           updateTask(task.id, patch);
           setEditingId(null);
           setEditField(null);
-          if (needsPlan) void planIt({ ...task, ...patch });
+          if (needsPlan && !task.steps?.length) void planIt({ ...task, ...patch });
         }}
         onAskRemove={() => setRemoveTaskItem(task)}
         onMoveDue={() => {
@@ -494,7 +500,7 @@ export default function HomeworkPage() {
         onPickDue={(iso) => {
           updateTask(task.id, { dueAt: iso });
           setMovingDueId(null);
-          void planIt({ ...task, dueAt: iso });
+          if (!task.steps?.length) void planIt({ ...task, dueAt: iso });
         }}
         onTurnedIn={() => setTurnedInItem(task)}
       />
