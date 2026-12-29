@@ -104,8 +104,13 @@ export function snapToHalfHour(minutes: number): number {
 
 export function snapStudyClockMins(startMin: number, endMin: number): { startMin: number; endMin: number } {
   const duration = Math.max(15, endMin > startMin ? endMin - startMin : 30);
+  // Keep :05/:10/:15/:45 starts so school-end (3:10) is not rounded onto school (3:00).
+  if (startMin % 5 === 0) {
+    return { startMin, endMin: startMin + duration };
+  }
   const snapped = snapToHalfHour(startMin);
-  return { startMin: snapped, endMin: snapped + duration };
+  const start = snapped < startMin ? Math.ceil(startMin / 15) * 15 : snapped;
+  return { startMin: start, endMin: start + duration };
 }
 
 /** Morning / afternoon / evening / tonight from a start time. */

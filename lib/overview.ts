@@ -7,7 +7,7 @@ import { isExamTask, nightBeforeKey } from "./freeWindows";
 import { weekLoad } from "./plan";
 import { getDayDotStatus } from "./schedule";
 import { isPastDue } from "./due";
-import { remainingMinutes } from "./studySessions";
+import { remainingMinutes, unscheduledMinutes } from "./studySessions";
 import { addDays, formatWeekdayLong, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
 
@@ -233,11 +233,13 @@ export function homeConflicts(state: AppState, now = new Date()) {
     .map((task) => {
       const plan = createTaskPlan(task, state, now);
       const dueToday = toISODate(new Date(task.dueAt)) === todayKey;
-      const needed = remainingMinutes(task, state.studySessions ?? []);
+      const needed = unscheduledMinutes(task, state.studySessions ?? []);
       const freeBefore = dueToday ? tonight.minutes : plan.availableBeforeDeadline;
-      const tight = dueToday
-        ? needed > freeBefore
-        : plan.track === "at_risk" || plan.track === "overdue" || plan.shortBy > 0;
+      const tight =
+        needed >= 15 &&
+        (dueToday
+          ? needed > freeBefore
+          : plan.track === "at_risk" || plan.track === "overdue" || plan.shortBy > 0);
       return { task, dueToday, freeBefore, tight };
     })
     .filter((row) => row.tight)

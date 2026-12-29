@@ -43,6 +43,32 @@ export function remainingMinutes(
   return Math.max(0, (task.estimatedMinutes || 0) - completedMinutes(task.id, sessions));
 }
 
+export function plannedMinutes(
+  taskId: string,
+  sessions: (Pick<StudySession, "taskId" | "startMin" | "endMin"> & {
+    skipped?: boolean;
+    completed?: boolean;
+    parkedByComplete?: boolean;
+  })[],
+): number {
+  return sessions
+    .filter((session) => session.taskId === taskId && sessionHoldsTime({
+      skipped: Boolean(session.skipped),
+      completed: Boolean(session.completed),
+      parkedByComplete: session.parkedByComplete,
+    }))
+    .reduce((sum, session) => sum + sessionMinutes(session), 0);
+}
+
+export function unscheduledMinutes(
+  task: Pick<Task, "id" | "estimatedMinutes">,
+  sessions: (Pick<StudySession, "taskId" | "completed" | "skipped" | "startMin" | "endMin"> & {
+    parkedByComplete?: boolean;
+  })[],
+): number {
+  return Math.max(0, remainingMinutes(task, sessions) - plannedMinutes(task.id, sessions));
+}
+
 function withRemainingPrompt(
   state: AppState,
   taskId: string,

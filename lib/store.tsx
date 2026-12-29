@@ -13,12 +13,15 @@ import { snapStudyClockMins, formatClock, toTimeInput } from "./format";
 import { planFromStudySessions, studySessionsFromPlan } from "./aiStudyPlan";
 import { ensurePlacedPlan } from "./placeStudyPlan";
 import { placedWindowsForTask, replanLaterDueStudy, restoreOpenSessionsOrWarn } from "./replanStudy";
+import { repairSavedStudyPlan } from "./repairStudyPlan";
 import { buildSchedule } from "./scheduler";
 import { createSeedState } from "./seed";
 import {
   carrySessionProgress,
   keepCompletedReplaceOpen,
   remainingMinutes,
+  sessionHoldsTime,
+  unscheduledMinutes,
   confirmTaskComplete as confirmTaskCompleteState,
   uncompleteTask,
   sessionIsScheduled,
@@ -144,21 +147,23 @@ type StoreValue = {
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-function runPlan(state: AppState): AppState {
-  const cleaned = dropInvalidStudySessions(state);
+function runPlan(state: AppState, now = new Date()): AppState {
+  const cleaned = dropInvalidStudySessions(state, now);
+  const repaired = repairSavedStudyPlan(cleaned, now);
   const { blocks, warnings } = buildSchedule({
-    tasks: cleaned.tasks,
-    events: cleaned.events,
-    preferences: cleaned.preferences,
-    keptBlocks: cleaned.blocks,
-    studySessions: cleaned.studySessions,
+    tasks: repaired.tasks,
+    events: repaired.events,
+    preferences: repaired.preferences,
+    keptBlocks: repaired.blocks,
+    studySessions: repaired.studySessions,
+    now,
   });
   return {
-    ...cleaned,
+    ...repaired,
     blocks,
     warnings,
     planReady: true,
-    lastPlannedAt: new Date().toISOString(),
+    lastPlannedAt: now.toISOString(),
   };
 }
 
@@ -181,17 +186,20 @@ function fitSavedStudyPlans(state: AppState): AppState {
     const placed = placedPlanForTask({ ...state, studySessions: sessions }, task, task.aiPlan);
     if (task.planAddedToSchedule || sessions.some((session) => session.taskId === task.id)) {
       const previous = sessions.filter((session) => session.taskId === task.id);
-      const left = remainingMinutes(task, previous);
-      const generated =
-        left >= 15 ? studySessionsFromPlan(task.id, placed, [], task.dueAt) : [];
-      sessions = keepCompletedReplaceOpen(
-        sessions,
-        task.id,
-        carrySessionProgress(
-          previous.filter((session) => !session.completed),
-          generated,
-        ),
-      );
+      const holding = previous.filter((session) => sessionHoldsTime(session));
+      if (holding.length === 0) {
+        const left = unscheduledMinutes(task, previous);
+        const generated =
+          left >= 15 ? studySessionsFromPlan(task.id, placed, [], task.dueAt) : [];
+        sessions = keepCompletedReplaceOpen(
+          sessions,
+          task.id,
+          carrySessionProgress(
+            previous.filter((session) => !session.completed),
+            generated,
+          ),
+        );
+      }
     }
     return {
       ...task,
@@ -292,15 +300,12 @@ function loadState(): AppState {
               : "medium"),
       })),
     };
-    const next = withSchoolHours(
-      fitSavedStudyPlans(
-        dropInvalidStudySessions(
-          migrateStaleUnscheduledPlans(
-            withoutDroppedDemoTasks(merged.planReady ? runPlan(merged) : merged),
-          ),
-        ),
+    const prepared = fitSavedStudyPlans(
+      dropInvalidStudySessions(
+        migrateStaleUnscheduledPlans(withoutDroppedDemoTasks(merged)),
       ),
     );
+    const next = withSchoolHours(prepared.planReady ? runPlan(prepared) : repairSavedStudyPlan(prepared));
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     return next;
   } catch {

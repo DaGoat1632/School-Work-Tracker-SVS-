@@ -477,8 +477,10 @@ export function calculateFreeTime(
   const includeWork = options?.includeWorkBlocks ?? true;
   const clock = options?.now ?? new Date();
   const window = dayWorkWindow(state, day);
+  const titles = Object.fromEntries((state.tasks ?? []).map((task) => [task.id, task.title]));
   const busy = [
     ...occupanciesForEventsOnDay(state.events ?? [], day),
+    ...occupanciesForSessions(state.studySessions ?? [], day, titles),
     ...(includeWork ? occupanciesForBlocks(state.blocks ?? [], day) : []),
   ].sort((a, b) => a.startMin - b.startMin);
 

@@ -7,7 +7,7 @@ import type {
   Task,
   Warning,
 } from "./types";
-import { remainingMinutes } from "./studySessions";
+import { remainingMinutes, sessionHoldsTime, sessionMinutes, unscheduledMinutes } from "./studySessions";
 import { recommendWindow } from "./planning";
 import { eventBusySpan, eventsOnDaySorted } from "./travel";
 import {
@@ -25,7 +25,7 @@ import {
 type Interval = { start: number; end: number };
 
 const MIN_BLOCK = 15;
-const MIN_WORK = 30;
+const MIN_WORK = 15;
 const PERSONAL_START = 17 * 60;
 const PERSONAL_END = 18 * 60;
 /** Cover through next month so sidebar month view can show scheduled work. */
@@ -164,7 +164,7 @@ export function buildSchedule(input: {
     });
 
   const remainingByTask = new Map(
-    openTasks.map((task) => [task.id, remainingMinutes(task, sessions)]),
+    openTasks.map((task) => [task.id, unscheduledMinutes(task, sessions)]),
   );
   const usedByDay = new Map<string, number>();
   const slotsByDay = new Map<string, Interval[]>();
@@ -187,6 +187,11 @@ export function buildSchedule(input: {
         });
         usedByDay.set(key, (usedByDay.get(key) ?? 0) + block.minutes);
       }
+    }
+    for (const session of sessions) {
+      if (session.dateKey !== key || !sessionHoldsTime(session)) continue;
+      busy.push({ start: session.startMin, end: session.endMin });
+      usedByDay.set(key, (usedByDay.get(key) ?? 0) + sessionMinutes(session));
     }
     if (i === 0) {
       const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -249,6 +254,9 @@ export function buildSchedule(input: {
   }
 
   for (const task of openTasks) {
+    if (sessions.some((session) => session.taskId === task.id && sessionHoldsTime(session))) {
+      continue;
+    }
     const dueDay = startOfDay(new Date(task.dueAt));
     const lastDayIndex = Math.max(
       0,
@@ -308,7 +316,7 @@ export function buildSchedule(input: {
         taskId: task.id,
         message: `${task.title} is past due with ${leftover} minutes still open.`,
       });
-    } else if (leftover > 0) {
+    } else if (leftover >= MIN_BLOCK) {
       warnings.push({
         type: "overload",
         taskId: task.id,
