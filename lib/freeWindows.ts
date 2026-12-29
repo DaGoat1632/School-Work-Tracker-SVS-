@@ -12,6 +12,7 @@ export type FreeWindow = {
   startMin: number;
   endMin: number;
   hoursAvailable: number;
+  budgetMin?: number;
 };
 
 export const EVENING_END = 21 * 60 + 30;

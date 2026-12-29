@@ -4,6 +4,7 @@ import { TypeIcon } from "@/components/TypeIcon";
 import { formatClockRange, scheduleTypeLine } from "@/lib/format";
 import { TASK_TYPES } from "@/lib/labels";
 import { freeMinutesLabel } from "@/lib/overview";
+import { studyCardTitle } from "@/lib/plannedWork";
 import { listDayOverlaps, scheduleForWeekPanel, type DayScheduleRow } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
 import { formatWeekday, toISODate } from "@/lib/time";
@@ -47,8 +48,13 @@ export function ScheduleEventCard({
   const minutes = row.start != null && row.end != null ? Math.max(0, row.end - row.start) : 0;
   const time =
     row.start != null && row.end != null ? formatClockRange(row.start, row.end) : "";
+  const session = row.sessionId
+    ? state.studySessions.find((item) => item.id === row.sessionId)
+    : undefined;
   const title =
-    row.kind === "study" ? (task?.title ?? row.title.replace(/^Study:\s*/, "")) : row.title;
+    row.kind === "study"
+      ? studyCardTitle(task, session).replace(/^Completed · /, "")
+      : row.title;
   const done = Boolean(row.completed);
   const visual = scheduleRowTypeGlyph(row, task);
   const travelIcon = glyphIcon("bus");

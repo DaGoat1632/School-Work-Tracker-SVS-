@@ -12,9 +12,10 @@ import {
 } from "./freeWindows";
 import { isPastDue, sessionEndsAfterDue } from "./due";
 import { stampPlanVersion } from "./planVersion";
+import { remainingDayBudget } from "./dayBudget";
 import { sessionBlocksOtherTask, sessionHoldsTime } from "./studySessions";
 import { startOfDay, toISODate } from "./time";
-import type { AiPlanSession, AiStudyPlan, FixedEvent, StudySession } from "./types";
+import type { AiPlanSession, AiStudyPlan, FixedEvent, Preferences, StudySession } from "./types";
 
 function durationLabel(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;
@@ -37,11 +38,27 @@ function sessionInWindow(
   let startMin = snapToHalfHour(preferredStudyStart(window));
   if (startMin < window.startMin) startMin = window.startMin;
   if (startMin + 15 > window.endMin) startMin = window.startMin;
-  const take = Math.min(
-    Math.max(minutes, 15),
+  const room = Math.min(
     Math.max(0, window.endMin - startMin),
     sessionCap(window),
+    window.budgetMin ?? Number.POSITIVE_INFINITY,
   );
+  if (room < 15) {
+    return {
+      minutes: 0,
+      session: {
+        day: window.day,
+        date: window.date,
+        dateKey: window.dateKey,
+        startTime: formatClock(toTimeInput(startMin)),
+        endTime: formatClock(toTimeInput(startMin)),
+        duration: durationLabel(0),
+        focus,
+        tip,
+      },
+    };
+  }
+  const take = Math.min(Math.max(minutes, 15), room);
   const endMin = startMin + take;
   return {
     minutes: take,
@@ -131,6 +148,7 @@ export function windowsForTask(input: {
   tasks?: { id: string; dueAt: string }[];
   now?: Date;
   includeOwnSessions?: boolean;
+  preferences?: Preferences;
 }): FreeWindow[] {
   const now = input.now ?? new Date();
   const due = new Date(input.task.dueAt);
@@ -148,7 +166,7 @@ export function windowsForTask(input: {
   const exclude: string[] = [];
   if (exam) exclude.push(toISODate(due));
 
-  return getFreeWindows({
+  const windows = getFreeWindows({
     events: input.events,
     fromDate: now,
     toDate: due,
@@ -156,6 +174,13 @@ export function windowsForTask(input: {
     dueEndMin: due.getHours() * 60 + due.getMinutes(),
     excludeDateKeys: exclude,
   }).filter((window) => window.dateKey <= toISODate(due) && window.endMin > window.startMin);
+  if (!input.preferences) return windows;
+  return windows
+    .map((window) => ({
+      ...window,
+      budgetMin: remainingDayBudget(input.preferences!, busy, window.dateKey),
+    }))
+    .filter((window) => (window.budgetMin ?? 0) >= 15);
 }
 
 export type NoTimeCause = "past" | "study" | "activity" | "short";
@@ -322,10 +347,10 @@ export function buildLocalStudyPlan(
         if (window.dateKey === first.dateKey) return false;
         return daysBeforeDue(window, task.dueAt) === 2;
       }) ?? windows.find((window) => window.dateKey !== first.dateKey) ?? first;
-    placed.push(
-      sessionInWindow(first, firstTake, "Review all notes, identify weak areas", "Start with the section you find hardest."),
-    );
-    placed.push(sessionInWindow(second, secondTake, "Practice problems and self-quiz", tip));
+    const firstBlock = sessionInWindow(first, firstTake, "Review all notes, identify weak areas", "Start with the section you find hardest.");
+    const secondBlock = sessionInWindow(second, secondTake, "Practice problems and self-quiz", tip);
+    if (firstBlock.minutes >= 15) placed.push(firstBlock);
+    if (secondBlock.minutes >= 15) placed.push(secondBlock);
   } else if (soon || windows.length === 1 || needMin <= 45 || daysBeforeDue(windows[0], task.dueAt) <= 0) {
     const window = windows[0];
     const start = preferredStudyStart(window);

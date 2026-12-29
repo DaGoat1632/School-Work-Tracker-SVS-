@@ -60,6 +60,23 @@ export function omitBlockedDueAt<T extends { dueAt?: string }>(
   return next;
 }
 
+function sessionClockMs(
+  session: Pick<StudySession, "dateKey"> & { startMin?: number; endMin?: number },
+  minutes: number,
+): number | null {
+  const key = session.dateKey;
+  if (!key) return null;
+  const date = new Date(`${key}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.getTime() + minutes * 60_000;
+}
+
+export function sessionStartMs(
+  session: Pick<StudySession, "dateKey" | "startMin">,
+): number | null {
+  return sessionClockMs(session, session.startMin);
+}
+
 export function sessionEndMs(
   session: Pick<StudySession, "dateKey" | "endMin"> | Pick<AiPlanSession, "dateKey" | "endTime">,
 ): number | null {
@@ -69,9 +86,15 @@ export function sessionEndMs(
     "endMin" in session && typeof session.endMin === "number"
       ? session.endMin
       : clockToMin("endTime" in session ? session.endTime : "00:00");
-  const date = new Date(`${key}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.getTime() + endMin * 60_000;
+  return sessionClockMs({ dateKey: key }, endMin);
+}
+
+export function sessionHasStarted(
+  session: Pick<StudySession, "dateKey" | "startMin">,
+  now = new Date(),
+): boolean {
+  const start = sessionStartMs(session);
+  return start != null && start <= now.getTime();
 }
 
 export function sessionEndsAfterDue(

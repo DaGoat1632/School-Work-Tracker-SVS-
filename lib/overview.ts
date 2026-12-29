@@ -7,6 +7,7 @@ import { isExamTask, nightBeforeKey } from "./freeWindows";
 import { weekLoad } from "./plan";
 import { getDayDotStatus } from "./schedule";
 import { isPastDue } from "./due";
+import { studyCardTitle } from "./plannedWork";
 import { remainingMinutes, unscheduledMinutes } from "./studySessions";
 import { addDays, formatWeekdayLong, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
@@ -316,9 +317,7 @@ export function studyBlocksForDay(state: AppState, day: Date): CompactBlock[] {
       const task = state.tasks.find((item) => item.id === session.taskId);
       return {
         id: session.id,
-        title: `Study: ${
-          task?.steps?.find((step) => step.id === session.stepId)?.title || task?.title || "session"
-        }`,
+        title: studyCardTitle(task, session),
         startMin: session.startMin,
         endMin: session.endMin,
         minutes: Math.max(0, session.endMin - session.startMin),

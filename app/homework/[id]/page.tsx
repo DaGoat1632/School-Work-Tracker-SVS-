@@ -60,6 +60,8 @@ export default function TaskDetailPage() {
         <section className="card p-5">
           <ProjectStepsPanel
             steps={task.steps}
+            taskId={task.id}
+            sessions={sessions}
             onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
           />
         </section>

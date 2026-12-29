@@ -1,4 +1,6 @@
 import { studySessionsFromPlan } from "./aiStudyPlan";
+import { formatClock, toTimeInput } from "./format";
+import { committedStepMinutes, keepStartedProjectSessions } from "./plannedWork";
 import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
 import { sessionHoldsTime, sessionMinutes } from "./studySessions";
 import { addDays, combineDateAndTime, startOfDay, toISODate, uid } from "./time";
@@ -239,43 +241,89 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
   const task = state.tasks.find((item) => item.id === taskId);
   if (!task?.steps?.length || task.completed) return state;
 
-  let sessions = (state.studySessions ?? []).filter((session) => {
-    if (session.taskId !== taskId) return true;
-    if (session.completed || session.parkedByComplete) return true;
-    const step = task.steps?.find((item) => item.id === session.stepId);
-    return Boolean(step?.completed);
-  });
+  let sessions = keepStartedProjectSessions(state.studySessions ?? [], task, now);
 
   let missing = 0;
   for (const step of task.steps) {
     if (step.completed) continue;
-    const left = Math.max(0, step.estimatedMinutes - completedStepMinutes(step.id, sessions));
+    const left = Math.max(0, step.estimatedMinutes - committedStepMinutes(step.id, sessions));
     if (left < 15) continue;
     const windows = windowsForTask({
-      task: { id: task.id, type: task.type, dueAt: step.dueAt, title: step.title },
+      task: { id: task.id, type: task.type, dueAt: task.dueAt, title: step.title },
       events: state.events,
       studySessions: sessions,
       tasks: state.tasks,
       now,
       includeOwnSessions: true,
+      preferences: state.preferences,
     });
     const planTask = {
       ...task,
       title: step.title,
-      dueAt: step.dueAt,
+      dueAt: task.dueAt,
       estimatedMinutes: left,
       remainingMinutes: left,
       type: "project" as const,
     };
     const placed = ensurePlacedPlan(planTask, buildLocalStudyPlan(planTask, windows, now), windows, now);
-    const generated = studySessionsFromPlan(task.id, placed, windows, step.dueAt).map((session) => ({
-      ...session,
-      stepId: step.id,
-      focus: step.title,
-    }));
-    const placedMin = generated.reduce((sum, session) => sum + sessionMinutes(session), 0);
-    missing += Math.max(0, left - placedMin);
+    const generated = studySessionsFromPlan(task.id, placed, windows, task.dueAt)
+      .filter((session) => session.endMin - session.startMin >= 15)
+      .filter(
+        (session) =>
+          !sessions.some(
+            (other) =>
+              other.dateKey === session.dateKey &&
+              sessionHoldsTime(other) &&
+              other.startMin < session.endMin &&
+              session.startMin < other.endMin,
+          ),
+      )
+      .map((session) => ({
+        ...session,
+        stepId: step.id,
+        focus: step.title,
+      }));
     sessions = [...sessions, ...generated];
+    let leftover = Math.max(0, step.estimatedMinutes - committedStepMinutes(step.id, sessions));
+    while (leftover >= 15) {
+      const open = windowsForTask({
+        task: { id: task.id, type: task.type, dueAt: task.dueAt, title: step.title },
+        events: state.events,
+        studySessions: sessions,
+        tasks: state.tasks,
+        now,
+        includeOwnSessions: true,
+        preferences: state.preferences,
+      });
+      const window = open.find((item) => item.endMin - item.startMin >= 15);
+      if (!window) break;
+      const take = Math.min(leftover, window.endMin - window.startMin, window.budgetMin ?? leftover, 90);
+      if (take < 15) break;
+      const endMin = window.startMin + take;
+      sessions = [
+        ...sessions,
+        {
+          id: uid(),
+          taskId: task.id,
+          stepId: step.id,
+          userId: "local",
+          day: window.day,
+          date: window.date,
+          dateKey: window.dateKey,
+          startTime: formatClock(toTimeInput(window.startMin)),
+          endTime: formatClock(toTimeInput(endMin)),
+          startMin: window.startMin,
+          endMin,
+          focus: step.title,
+          tip: "",
+          completed: false,
+          skipped: false,
+          parkedByComplete: false,
+        },
+      ];
+      leftover = Math.max(0, step.estimatedMinutes - committedStepMinutes(step.id, sessions));
+    }
+    missing += leftover >= 15 ? leftover : 0;
   }
 
   const warnings: Warning[] = (state.warnings ?? []).filter(

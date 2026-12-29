@@ -7,6 +7,7 @@ import type {
   Task,
   Warning,
 } from "./types";
+import { explainUnscheduled } from "./plannedWork";
 import { remainingMinutes, sessionHoldsTime, sessionMinutes, unscheduledMinutes } from "./studySessions";
 import { recommendWindow } from "./planning";
 import { eventBusySpan, eventsOnDaySorted } from "./travel";
@@ -317,10 +318,18 @@ export function buildSchedule(input: {
         message: `${task.title} is past due with ${leftover} minutes still open.`,
       });
     } else if (leftover >= MIN_BLOCK) {
+      const reason =
+        explainUnscheduled(task, {
+          ...plannerState,
+          tasks: input.tasks,
+          studySessions: sessions,
+          preferences: prefs,
+          events: input.events,
+        }, now) ?? `${leftover} minutes are missing.`;
       warnings.push({
         type: "overload",
         taskId: task.id,
-        message: `${task.title} does not fit before ${new Date(task.dueAt).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}. ${leftover} minutes are unscheduled.`,
+        message: `${task.title}: ${reason}`,
       });
     } else {
       const hours = hoursUntil(task.dueAt, now);
@@ -337,7 +346,7 @@ export function buildSchedule(input: {
       const recommended =
         task.estimatedMinutes > 0 ? task.estimatedMinutes : 120;
       const planned = Math.max(0, recommended - leftover);
-      if (leftover > 0 || planned < recommended) {
+      if (leftover >= MIN_BLOCK) {
         warnings.push({
           type: "study_short",
           taskId: task.id,

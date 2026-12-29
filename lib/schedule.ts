@@ -1,4 +1,5 @@
 import { formatClock } from "./format";
+import { studyCardTitle } from "./plannedWork";
 import { calculateFreeTime, findConflicts, occupanciesForEvent } from "./planning";
 import { isWeekend, minutesFromMidnight, parseISODate, startOfDay, toISODate } from "./time";
 import { commuteToEvent, eventsOnDaySorted, locationHint, mapsRouteUrl } from "./travel";
@@ -234,9 +235,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
     timed.push({
       id: session.id,
       kind: "study",
-      title: `Study: ${
-        task?.steps?.find((step) => step.id === session.stepId)?.title || task?.title || "session"
-      }`,
+      title: studyCardTitle(task, session),
       start: session.startMin,
       end: session.endMin,
       sessionId: session.id,
@@ -272,7 +271,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
     return {
       id: session.id,
       kind: "study" as const,
-      title: `Completed · ${task?.title ?? "session"}`,
+      title: `Completed · ${studyCardTitle(task, session)}`,
       start: null,
       end: null,
       sessionId: session.id,
