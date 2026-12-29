@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ActivityTypeNav } from "@/components/ActivityTypeNav";
 import { EVENT_CATEGORIES } from "@/lib/labels";
+import { activityTimeConflicts } from "@/lib/displaceStudy";
 import { detectTimeConflicts, formatConflictMessage } from "@/lib/planning";
 import { useStore } from "@/lib/store";
 import { DayChips } from "@/components/DayChips";
@@ -91,7 +92,10 @@ export function EventForm({
   const liveConflicts = useMemo(
     () =>
       title.trim()
-        ? detectTimeConflicts(draft, state.events, state.studySessions, new Date(), taskTitles)
+        ? activityTimeConflicts(
+            detectTimeConflicts(draft, state.events, state.studySessions, new Date(), taskTitles),
+            draft.id,
+          )
         : [],
     [draft, state.events, state.studySessions, taskTitles, title],
   );
@@ -123,12 +127,9 @@ export function EventForm({
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!title.trim()) return;
-    const hits = detectTimeConflicts(
-      draft,
-      state.events,
-      state.studySessions,
-      new Date(),
-      taskTitles,
+    const hits = activityTimeConflicts(
+      detectTimeConflicts(draft, state.events, state.studySessions, new Date(), taskTitles),
+      draft.id,
     );
     if (hits.length > 0) {
       setConflictOpen(true);

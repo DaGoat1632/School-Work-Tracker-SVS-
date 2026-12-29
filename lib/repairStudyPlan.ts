@@ -55,15 +55,28 @@ function eventBusyOnDay(events: FixedEvent[], dateKey: string): { startMin: numb
   }));
 }
 
-function clipOffEvents(session: StudySession, events: FixedEvent[]): StudySession | null {
+function clipOffEvents(
+  session: StudySession,
+  events: FixedEvent[],
+  noWorkAfterMin: number,
+): StudySession | null {
   const busy = eventBusyOnDay(events, session.dateKey);
   const duration = Math.max(15, session.endMin - session.startMin);
   let start = session.startMin;
   for (const block of busy) {
     if (block.startMin <= start && block.endMin > start) start = block.endMin;
   }
-  const shifted = piecesAfterBusy(start, start + duration, busy);
-  const pieces = shifted.length > 0 ? shifted : piecesAfterBusy(session.startMin, session.endMin, busy);
+  const cap = noWorkAfterMin;
+  const usable = (slots: { startMin: number; endMin: number }[]) =>
+    slots
+      .map((slot) => ({
+        startMin: slot.startMin,
+        endMin: Math.min(slot.endMin, cap),
+      }))
+      .filter((slot) => slot.endMin - slot.startMin >= 15);
+  const shifted = usable(piecesAfterBusy(start, start + duration, busy));
+  const pieces =
+    shifted.length > 0 ? shifted : usable(piecesAfterBusy(session.startMin, session.endMin, busy));
   if (pieces.length === 0) return null;
   const best = pieces.sort((a, b) => b.endMin - b.startMin - (a.endMin - a.startMin))[0];
   return clocks(session, best.startMin, best.endMin);
@@ -165,7 +178,13 @@ export function repairSavedStudyPlan(state: AppState, now = new Date()): AppStat
   const open = (state.studySessions ?? [])
     .filter((session) => sessionHoldsTime(session))
     .map((session) =>
-      sessionHasStarted(session, now) ? session : clipOffEvents(session, state.events ?? []),
+      sessionHasStarted(session, now)
+        ? session
+        : clipOffEvents(
+            session,
+            state.events ?? [],
+            minutesFromMidnight(state.preferences.noWorkAfter),
+          ),
     )
     .filter((session): session is StudySession => session != null)
     .sort((a, b) => {

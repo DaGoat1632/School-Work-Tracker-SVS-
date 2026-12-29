@@ -19,7 +19,7 @@ import {
   toggleProjectStepState,
 } from "./projectSteps";
 import { repairSavedStudyPlan } from "./repairStudyPlan";
-import { buildSchedule } from "./scheduler";
+import { runPlan } from "./runPlan";
 import { createSeedState } from "./seed";
 import {
   carrySessionProgress,
@@ -42,7 +42,8 @@ import { isPlanStale, migrateStaleUnscheduledPlans, stampPlanVersion } from "./p
 import { uid } from "./time";
 import { allowGrokVoice } from "./grokVoice";
 import { clampVoiceRate } from "./speech";
-import { applyExtraStudy, applyOverflowRemind, withCanonicalWarnings } from "./overflow";
+import { cloneAppState, homeworkMovedToast } from "./displaceStudy";
+import { applyExtraStudy, applyOverflowRemind } from "./overflow";
 import { DEFAULT_PREFERENCES } from "./types";
 import type {
   AiStudyPlan,
@@ -151,51 +152,11 @@ type StoreValue = {
   requestCompleteConfirm: (taskId: string) => void;
   allowExtraStudy: (taskId: string) => void;
   remindOverflowRest: (taskId: string) => void;
-  removedUndoTitle: string | null;
-  undoRemove: () => void;
+  undoToast: string | null;
+  undo: () => void;
 };
 
 const StoreContext = createContext<StoreValue | null>(null);
-
-function runPlan(state: AppState, now = new Date()): AppState {
-  try {
-  const cleaned = dropInvalidStudySessions(state, now);
-  let repaired = repairSavedStudyPlan(cleaned, now);
-  for (const task of repaired.tasks) {
-    if (!task.completed && task.steps?.length) {
-      repaired = applyProjectStepPlan(repaired, task.id, now);
-    }
-  }
-  const { blocks, warnings } = buildSchedule({
-    tasks: repaired.tasks,
-    events: repaired.events,
-    preferences: repaired.preferences,
-    keptBlocks: repaired.blocks,
-    studySessions: repaired.studySessions,
-    extraStudyMinutesByDate: repaired.extraStudyMinutesByDate ?? {},
-    now,
-  });
-  return withCanonicalWarnings(
-    {
-      ...repaired,
-      extraStudyMinutesByDate: repaired.extraStudyMinutesByDate ?? {},
-      blocks,
-      warnings,
-      planReady: true,
-      lastPlannedAt: now.toISOString(),
-    },
-    now,
-  );
-  } catch (error) {
-    console.error("runPlan failed", error);
-    return {
-      ...state,
-      extraStudyMinutesByDate: state.extraStudyMinutesByDate ?? {},
-      planReady: true,
-      lastPlannedAt: now.toISOString(),
-    };
-  }
-}
 
 function placedPlanForTask(state: AppState, task: Task, plan: AiStudyPlan) {
   const now = new Date();
@@ -350,28 +311,43 @@ function loadState(): AppState {
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(() => createSeedState());
   const [hydrated, setHydrated] = useState(false);
-  const [removedUndoTitle, setRemovedUndoTitle] = useState<string | null>(null);
+  const [undoToast, setUndoToast] = useState<string | null>(null);
   const removedSnapshot = useRef<{ task: Task; sessions: StudySession[] } | null>(null);
+  const scheduleSnapshot = useRef<AppState | null>(null);
   const removeUndoTimer = useRef<number | null>(null);
 
-  function clearRemovedUndo() {
+  function clearUndo() {
     if (removeUndoTimer.current != null) {
       window.clearTimeout(removeUndoTimer.current);
       removeUndoTimer.current = null;
     }
     removedSnapshot.current = null;
-    setRemovedUndoTitle(null);
+    scheduleSnapshot.current = null;
+    setUndoToast(null);
+  }
+
+  function armUndoTimer() {
+    if (removeUndoTimer.current != null) window.clearTimeout(removeUndoTimer.current);
+    removeUndoTimer.current = window.setTimeout(() => {
+      removedSnapshot.current = null;
+      scheduleSnapshot.current = null;
+      setUndoToast(null);
+      removeUndoTimer.current = null;
+    }, REMOVE_UNDO_MS);
   }
 
   function armRemovedUndo(task: Task, sessions: StudySession[]) {
-    if (removeUndoTimer.current != null) window.clearTimeout(removeUndoTimer.current);
+    scheduleSnapshot.current = null;
     removedSnapshot.current = { task, sessions };
-    setRemovedUndoTitle(task.title);
-    removeUndoTimer.current = window.setTimeout(() => {
-      removedSnapshot.current = null;
-      setRemovedUndoTitle(null);
-      removeUndoTimer.current = null;
-    }, REMOVE_UNDO_MS);
+    setUndoToast(`Removed ${task.title}`);
+    armUndoTimer();
+  }
+
+  function armScheduleUndo(snapshot: AppState, message: string) {
+    removedSnapshot.current = null;
+    scheduleSnapshot.current = snapshot;
+    setUndoToast(message);
+    armUndoTimer();
   }
 
   useEffect(() => {
@@ -391,7 +367,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       hydrated,
       addTask: (input) => {
         if (isDueDateTimePast(input.dueAt)) return "";
-        clearRemovedUndo();
+        clearUndo();
         const id = uid();
         setState((current) => {
           const task = {
@@ -501,10 +477,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }),
         );
       },
-      undoRemove: () => {
+      undo: () => {
+        const schedule = scheduleSnapshot.current;
+        if (schedule) {
+          clearUndo();
+          setState(schedule);
+          return;
+        }
         const snapshot = removedSnapshot.current;
         if (!snapshot) return;
-        clearRemovedUndo();
+        clearUndo();
         setState((current) => {
           if (current.tasks.some((task) => task.id === snapshot.task.id)) return current;
           return runPlan({
@@ -623,34 +605,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((current) => dismissSessionDonePromptState(current));
       },
       addEvent: (input) => {
-        setState((current) => ({
-          ...current,
-          planReady: false,
-          blocks: [],
-          warnings: [],
-          lastPlannedAt: null,
-          events: [...current.events, { ...input, id: uid() }],
-        }));
+        let snapshot: AppState | null = null;
+        let message: string | null = null;
+        setState((current) => {
+          snapshot = cloneAppState(current);
+          const next = runPlan({
+            ...current,
+            events: [...current.events, { ...input, id: uid() }],
+          });
+          message = homeworkMovedToast(snapshot, next);
+          return next;
+        });
+        if (snapshot && message) armScheduleUndo(snapshot, message);
       },
       updateEvent: (id, patch) => {
-        setState((current) => ({
-          ...current,
-          planReady: false,
-          blocks: [],
-          warnings: [],
-          events: current.events.map((event) =>
-            event.id === id ? { ...event, ...patch } : event,
-          ),
-        }));
+        let snapshot: AppState | null = null;
+        let message: string | null = null;
+        setState((current) => {
+          snapshot = cloneAppState(current);
+          const next = runPlan({
+            ...current,
+            events: current.events.map((event) =>
+              event.id === id ? { ...event, ...patch } : event,
+            ),
+          });
+          message = homeworkMovedToast(snapshot, next);
+          return next;
+        });
+        if (snapshot && message) armScheduleUndo(snapshot, message);
       },
       removeEvent: (id) => {
-        setState((current) => ({
-          ...current,
-          planReady: false,
-          blocks: [],
-          warnings: [],
-          events: current.events.filter((event) => event.id !== id),
-        }));
+        setState((current) =>
+          runPlan({
+            ...current,
+            events: current.events.filter((event) => event.id !== id),
+          }),
+        );
       },
       updatePreferences: (patch) => {
         setState((current) => {
@@ -743,7 +733,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       generatePlan: () => setState((current) => runPlan({ ...current, blocks: [] })),
       replan: () => setState((current) => runPlan(current)),
       resetDemo: () => {
-        clearRemovedUndo();
+        clearUndo();
         setState(createSeedState());
       },
       dismissNotification: (id) => {
@@ -763,9 +753,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       requestCompleteConfirm: (taskId) => {
         setState((current) => requestCompleteConfirmState(current, taskId));
       },
-      removedUndoTitle,
+      undoToast,
     }),
-    [state, hydrated, removedUndoTitle],
+    [state, hydrated, undoToast],
   );
 
   return (

@@ -3,15 +3,13 @@
 import { useStore } from "@/lib/store";
 
 export function UndoToast() {
-  const { removedUndoTitle, undoRemove } = useStore();
-  if (!removedUndoTitle) return null;
+  const { undoToast, undo } = useStore();
+  if (!undoToast) return null;
 
   return (
     <div className="undo-toast" role="status">
-      <p>
-        Removed <strong>{removedUndoTitle}</strong>
-      </p>
-      <button type="button" onClick={undoRemove}>
+      <p>{undoToast}</p>
+      <button type="button" onClick={undo}>
         Undo
       </button>
     </div>
