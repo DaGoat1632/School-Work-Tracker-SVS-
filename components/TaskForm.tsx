@@ -75,7 +75,7 @@ export function TaskForm() {
   const [title, setTitle] = useState("");
   const [className, setClassName] = useState("");
   const [type, setType] = useState<TaskType>("homework");
-  const [dueAt, setDueAt] = useState(defaultDue);
+  const [dueAt, setDueAt] = useState("");
   const [estimatedMinutes, setEstimatedMinutes] = useState(45);
   const [difficulty, setDifficulty] = useState<Difficulty>("medium");
   const [priority, setPriority] = useState<TaskPriority>("medium");
@@ -113,6 +113,10 @@ export function TaskForm() {
       clampStepsBeforeDue(alignStepMinutes(current, estimatedMinutes || 120), dueIso),
     );
   }, [type, dueAt, estimatedMinutes]);
+
+  useEffect(() => {
+    setDueAt((current) => current || defaultDue());
+  }, []);
 
   const dueInvalid = Boolean(dueAt) && isDueDateTimePast(dueAt);
 
