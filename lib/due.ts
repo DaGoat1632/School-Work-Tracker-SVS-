@@ -98,9 +98,9 @@ export function dropInvalidStudySessions(state: AppState, now = new Date()): App
   return {
     ...state,
     studySessions: (state.studySessions ?? []).filter((session) => {
-      if (session.completed || session.parkedByComplete) return true;
       const task = tasks.get(session.taskId);
-      if (!task) return true;
+      if (!task) return false;
+      if (session.completed || session.parkedByComplete) return true;
       if (sessionEndsAfterDue(session, task.dueAt)) return false;
       if (isPastDue(task.dueAt, now) && sessionIsInFuture(session, now)) return false;
       return true;

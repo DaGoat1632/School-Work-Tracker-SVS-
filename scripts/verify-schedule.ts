@@ -10,7 +10,13 @@ import { dropInvalidStudySessions, hoursNeededLabel, isPastDue } from "../lib/du
 import { getActiveNav } from "../lib/nav";
 import { assertPlanBeforeDue, buildLocalStudyPlan, windowsForTask } from "../lib/placeStudyPlan";
 import { planHoursForTask } from "../lib/requestStudyPlan";
-import { eventsOnDay, homeworkConflictForDay, tonightWindow, weekStudyWindows } from "../lib/overview";
+import {
+  eventsOnDay,
+  homeworkConflictForDay,
+  tonightWindow,
+  upcomingDeadlineRows,
+  weekStudyWindows,
+} from "../lib/overview";
 import { createSeedState } from "../lib/seed";
 import { findConflicts, generatePlanningNotifications } from "../lib/planning";
 import {
@@ -160,7 +166,7 @@ assert(
 );
 assert(
   "due marker cannot be a study row",
-  dueRows.every((row) => !row.sessionId && row.completed == null),
+  dueRows.every((row) => !row.sessionId && !row.completed),
 );
 
 assert(
@@ -814,6 +820,21 @@ void (async () => {
   globalThis.fetch = originalFetch;
   assert("past-due task returns blocked: pastDue", blocked.blocked === "pastDue");
   assert("past-due planning makes no AI call", fetchCalls.length === 0);
+
+  assert(
+    "upcoming deadlines still list open work",
+    upcomingDeadlineRows(fixture, tuesday).some((row) => row.task.id === "history"),
+  );
+  assert(
+    "upcoming deadlines hide work with 0 min left",
+    upcomingDeadlineRows(finished, tuesday).every((row) => row.task.id !== "history"),
+  );
+  const ghost = dropInvalidStudySessions({
+    ...fixture,
+    tasks: [],
+    studySessions: fixture.studySessions,
+  });
+  assert("sessions without a task are dropped", ghost.studySessions.length === 0);
 
   const markedDone = confirmTaskComplete(fixture, "history");
   assert(
