@@ -1,7 +1,12 @@
 "use client";
 
 import { HomeDashboard } from "@/components/HomeDashboard";
+import { HydrateGate } from "@/components/HydrateGate";
 
 export default function HomePage() {
-  return <HomeDashboard />;
+  return (
+    <HydrateGate>
+      <HomeDashboard />
+    </HydrateGate>
+  );
 }

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { HydrateGate } from "@/components/HydrateGate";
 import { HomeworkSessionList } from "@/components/HomeworkSessionList";
 import { MoveDuePanel } from "@/components/MoveDuePanel";
 import { ProjectStepsEditor } from "@/components/ProjectStepsEditor";
@@ -426,6 +427,14 @@ function TaskCard({
 }
 
 export default function HomeworkPage() {
+  return (
+    <HydrateGate>
+      <HomeworkPageBody />
+    </HydrateGate>
+  );
+}
+
+function HomeworkPageBody() {
   const {
     state,
     updateTask,
@@ -445,6 +454,14 @@ export default function HomeworkPage() {
   const [turnedInItem, setTurnedInItem] = useState<Task | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [movingDueId, setMovingDueId] = useState<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const edit = params.get("edit");
+    if (edit) {
+      setEditingId(edit);
+      setEditField(params.get("field"));
+    }
+  }, []);
 
   const openTasks = [...state.tasks].filter((task) => !task.completed);
   const pastDue = openTasks.filter((task) => isPastDue(task.dueAt, now));
@@ -460,15 +477,6 @@ export default function HomeworkPage() {
     ? (state.tasks.find((item) => item.id === openTask.id) ?? openTask)
     : null;
   const openPlan = liveOpen ? planFromStudySessions(liveOpen, state.studySessions) : null;
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const edit = params.get("edit");
-    if (edit) {
-      setEditingId(edit);
-      setEditField(params.get("field"));
-    }
-  }, []);
 
   async function planIt(task: Task) {
     setBusyId(task.id);

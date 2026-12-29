@@ -30,25 +30,29 @@ const NAV_ICONS = {
   "/settings": IconGear,
 } as const;
 
-function pageCopy(pathname: string, name: string, search: URLSearchParams) {
-  const date = new Date().toLocaleDateString([], {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
+function pageCopy(pathname: string, name: string, search: URLSearchParams, ready: boolean) {
+  const date = ready
+    ? new Date().toLocaleDateString([], {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      })
+    : "";
   if (pathname === "/") return { title: `Hey ${name}`, subtitle: date };
   if (pathname.startsWith("/schedule/month")) {
-    const month = parseMonthKey(search.get("month"));
     return {
       title: "Calendar",
-      subtitle: `${monthLabel(month)} · activities, sports, and study sessions`,
+      subtitle: ready
+        ? `${monthLabel(parseMonthKey(search.get("month")))} · activities, sports, and study sessions`
+        : "",
     };
   }
   if (pathname.startsWith("/schedule/week")) {
-    const monday = viewedWeekMonday(search.get("week"));
     return {
       title: "Schedule",
-      subtitle: `${weekRangeLabel(monday)} · activities, sports, and homework together`,
+      subtitle: ready
+        ? `${weekRangeLabel(viewedWeekMonday(search.get("week")))} · activities, sports, and homework together`
+        : "",
     };
   }
   if (pathname.startsWith("/homework/") && pathname !== "/homework") {
@@ -89,7 +93,7 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
   const search = useSearchParams();
   const { state, hydrated } = useStore();
   const name = state.preferences.studentName || "there";
-  const copy = pageCopy(pathname, name, search);
+  const copy = pageCopy(pathname, name, search, hydrated);
   const initial = name.slice(0, 1).toUpperCase();
 
   return (
@@ -141,7 +145,9 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
         <header className="topbar">
           <div>
             <h1>{copy.title}</h1>
-            <p className="sub">{copy.subtitle}</p>
+            <p className="sub" suppressHydrationWarning>
+              {copy.subtitle}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             {pathname.startsWith("/add/sports") ||

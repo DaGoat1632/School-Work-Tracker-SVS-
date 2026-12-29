@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { HydrateGate } from "@/components/HydrateGate";
 import { HomeworkSessionList } from "@/components/HomeworkSessionList";
 import { ProjectStepsPanel } from "@/components/ProjectStepsPanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
@@ -16,12 +17,20 @@ import { useStore } from "@/lib/store";
 import { formatDue } from "@/lib/time";
 
 export default function TaskDetailPage() {
+  return (
+    <HydrateGate>
+      <TaskDetailBody />
+    </HydrateGate>
+  );
+}
+
+function TaskDetailBody() {
   const params = useParams<{ id: string }>();
   const { state, addPlanToSchedule, saveAiPlan, toggleProjectStep } = useStore();
-  const task = state.tasks.find((item) => item.id === params.id);
-  const sessions = state.studySessions.filter((session) => session.taskId === params.id);
   const [busy, setBusy] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
+  const task = state.tasks.find((item) => item.id === params.id);
+  const sessions = state.studySessions.filter((session) => session.taskId === params.id);
 
   if (!task) {
     return (
