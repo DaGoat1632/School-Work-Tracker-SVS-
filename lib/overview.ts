@@ -8,7 +8,8 @@ import { weekLoad } from "./plan";
 import { getDayDotStatus } from "./schedule";
 import { isPastDue } from "./due";
 import { studyCardTitle } from "./plannedWork";
-import { remainingMinutes, unscheduledMinutes } from "./studySessions";
+import { overflowList } from "./overflow";
+import { remainingMinutes } from "./studySessions";
 import { addDays, formatWeekdayLong, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
 
@@ -227,31 +228,11 @@ export function tonightWindow(state: AppState, now = new Date()) {
 }
 
 export function homeConflicts(state: AppState, now = new Date()) {
-  const tonight = tonightWindow(state, now);
-  const todayKey = toISODate(now);
-  return [...state.tasks]
-    .filter((task) => !task.completed && !isPastDue(task.dueAt, now))
-    .map((task) => {
-      const plan = createTaskPlan(task, state, now);
-      const dueToday = toISODate(new Date(task.dueAt)) === todayKey;
-      const needed = unscheduledMinutes(task, state.studySessions ?? []);
-      const freeBefore = dueToday ? tonight.minutes : plan.availableBeforeDeadline;
-      const tight =
-        needed >= 15 &&
-        (dueToday
-          ? needed > freeBefore
-          : plan.track === "at_risk" || plan.track === "overdue" || plan.shortBy > 0);
-      return { task, dueToday, freeBefore, tight };
-    })
-    .filter((row) => row.tight)
-    .sort((a, b) => new Date(a.task.dueAt).getTime() - new Date(b.task.dueAt).getTime())
-    .slice(0, 2)
-    .map(({ task, dueToday, freeBefore }) => ({
-      id: task.id,
-      text: dueToday
-        ? `${task.title} is due today — ${hoursNice(freeBefore)} free today. Use this window before the deadline.`
-        : `${task.title} is due ${dueDayWord(task.dueAt, now)} — only ${hoursNice(freeBefore)} free before then. Today is your best window.`,
-    }));
+  return overflowList(state, now).map((item) => ({
+    id: item.taskId,
+    text: item.message,
+    missingMinutes: item.missingMinutes,
+  }));
 }
 
 export function weekTaskStats(state: AppState, now = new Date()) {

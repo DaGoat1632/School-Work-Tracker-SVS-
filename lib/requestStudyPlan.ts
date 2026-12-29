@@ -70,6 +70,8 @@ export async function planHoursForTask(input: {
   events: FixedEvent[];
   studySessions: StudySession[];
   tasks?: { id: string; dueAt: string }[];
+  extraStudyMinutesByDate?: Record<string, number>;
+  preferences?: import("./types").Preferences;
   now?: Date;
 }): Promise<{
   plan?: AiStudyPlan;
@@ -90,6 +92,8 @@ export async function planHoursForTask(input: {
     studySessions: input.studySessions,
     tasks: input.tasks,
     now: input.now,
+    preferences: input.preferences,
+    extraStudyMinutesByDate: input.extraStudyMinutesByDate,
   });
   let remote: StudyPlanResponse;
   try {

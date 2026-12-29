@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DayColumn } from "@/components/DayColumn";
 import { ScheduleRangeNav } from "@/components/ScheduleRangeNav";
-import { homeConflicts, weekDays, weekStudyWindows } from "@/lib/overview";
+import { OverflowFix } from "@/components/OverflowFix";
+import { overflowList } from "@/lib/overflow";
+import { weekDays, weekStudyWindows } from "@/lib/overview";
 import { useStore } from "@/lib/store";
 import {
   addDays,
@@ -36,7 +38,7 @@ export function WeekBoard() {
         ? todayKey
         : toISODate(monday);
   const windows = weekStudyWindows(state, monday);
-  const warnings = week === 0 ? homeConflicts(state, now) : [];
+  const overflows = week === 0 ? overflowList(state, now) : [];
 
   function go(nextWeek: number, dayKey: string, history: "push" | "replace" = "replace") {
     const href = weekViewHref(nextWeek, dayKey);
@@ -77,11 +79,17 @@ export function WeekBoard() {
         </div>
       </div>
 
-      {warnings.map((item) => (
-        <div key={item.id} className="home-warn">
-          ⚠ {item.text}
-        </div>
-      ))}
+      {overflows.map((item) => {
+        const task = state.tasks.find((row) => row.id === item.taskId);
+        if (!task) {
+          return (
+            <div key={item.taskId} className="home-warn">
+              ⚠ {item.message}
+            </div>
+          );
+        }
+        return <OverflowFix key={item.taskId} task={task} message={item.message} />;
+      })}
 
       <div className="flex flex-wrap gap-2">
         <Link href="/add/work" className="btn work">

@@ -1,4 +1,5 @@
 import { formatClock, formatDuration, FREE_TODAY_HEADING } from "./format";
+import { overflowForTask, overflowList, overflowReminders } from "./overflow";
 import { windowsForTask } from "./placeStudyPlan";
 import { plannedMinutes, remainingMinutes, sessionIsScheduled, unscheduledMinutes } from "./studySessions";
 import {
@@ -1369,6 +1370,7 @@ function taskPlanFromSaved(task: Task, state: AppState, now = new Date()): TaskP
     now,
     includeOwnSessions: true,
     preferences: state.preferences,
+    extraStudyMinutesByDate: state.extraStudyMinutesByDate,
   });
   const availableBeforeDeadline = openWindows.reduce(
     (sum, window) =>
@@ -1826,6 +1828,8 @@ export function generateDeadlineReminders(
     const daysLeft = Math.round((dueDay.getTime() - startOfDay(now).getTime()) / 86_400_000);
     const needed = neededMinutes(task, state);
     const plan = planById.get(task.id) ?? emptyPlan(task);
+    if (task.overflowRemind) continue;
+    if (overflowForTask(task, state, now)) continue;
     const nextSlot = plan.sessions[0];
     const when = nextSlot
       ? `${nextSlot.date.toLocaleDateString([], { weekday: "long" })} ${
@@ -1966,6 +1970,16 @@ export function generatePlanningNotifications(
     }
 
     const plans = buildReservedSchedule(state, now);
+    for (const item of overflowList(state, now)) {
+      push({
+        id: `overflow:${item.taskId}`,
+        kind: "deadline",
+        urgency: "urgent",
+        title: item.message,
+        message: `${item.title}: ${item.message}`,
+      });
+    }
+    for (const note of overflowReminders(state, now)) push(note);
     for (const note of generateDeadlineReminders(state, now, plans)) push(note);
     try {
       for (const note of generateFreeTimeNotifications(state, now)) push(note);

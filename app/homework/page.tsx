@@ -19,6 +19,7 @@ import {
 import { isPlanStale } from "@/lib/planVersion";
 import { completedMinutes, remainingMinutes } from "@/lib/studySessions";
 import { homeworkBadge } from "@/lib/overview";
+import { OverflowFix } from "@/components/OverflowFix";
 import { explainUnscheduled, visibleStudySessions } from "@/lib/plannedWork";
 import {
   alignStepMinutes,
@@ -233,6 +234,7 @@ function TaskEditForm({
               key={option.label}
               type="button"
               className={`hw-hour ${minutes === option.minutes ? "on" : ""}`}
+              autoFocus={focusField === "minutes" && minutes === option.minutes}
               onClick={() => {
                 setHoursTouched(true);
                 setMinutes(option.minutes);
@@ -344,7 +346,7 @@ function TaskCard({
           <p className="task-meta">
             {task.className || "General"} · Due {formatDue(task.dueAt)} · {hoursNeeded(task, state.studySessions)}
           </p>
-          {warn && <p className="task-warn">{warn}</p>}
+          {warn && <OverflowFix task={task} message={warn} compact />}
           {pastDue && <p className="past-due-tag">Past due since {pastDueDateLabel(task.dueAt)}</p>}
           {stale && !pastDue && <p className="task-warn">This plan is out of date</p>}
           {!editing &&
@@ -477,6 +479,8 @@ export default function HomeworkPage() {
         events: state.events,
         studySessions: state.studySessions,
         tasks: state.tasks,
+        preferences: state.preferences,
+        extraStudyMinutesByDate: state.extraStudyMinutesByDate,
       });
       if (result.blocked === "pastDue") return;
       if (result.noWindows || !result.plan) {

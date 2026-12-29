@@ -416,6 +416,52 @@ textarea {
   font-size: 0.9rem;
 }
 
+.overflow-fix {
+  background: #fcebeb;
+  border: 0.5px solid #f09595;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  color: var(--conflict);
+  font-size: 0.9rem;
+}
+
+.overflow-fix.compact {
+  background: transparent;
+  border: 0;
+  padding: 0.35rem 0 0;
+  font-size: 0.75rem;
+}
+
+.overflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.overflow-btn {
+  border: 0.5px solid #f09595;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 0.28rem 0.7rem;
+  font-size: 0.75rem;
+}
+
+.overflow-btn.primary {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+
+.overflow-confirm {
+  margin-top: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 0.5px solid #f09595;
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+
 .hero {
   background: var(--orange);
   color: #fff7f0;

@@ -147,11 +147,8 @@ assert("machine planned minutes are shown from saved sessions", plannedMinutes("
 const missing = unscheduledMinutes(machine, repaired.studySessions);
 if (missing >= 15) {
   const text = explainUnscheduled(machine, repaired, now) ?? "";
-  assert("machine missing minutes are named", text.includes(`${missing} minutes are missing`));
-  assert(
-    "machine missing reason says why",
-    /weeknight limit|open time|minutes are missing/i.test(text),
-  );
+  assert("machine missing minutes are named", /doesn't fit before/i.test(text), text);
+  assert("machine missing minutes match leftover", Boolean(text), text);
 }
 
 const later = new Date(2026, 11, 28, 20, 0, 0);

@@ -149,6 +149,7 @@ export function windowsForTask(input: {
   now?: Date;
   includeOwnSessions?: boolean;
   preferences?: Preferences;
+  extraStudyMinutesByDate?: Record<string, number>;
 }): FreeWindow[] {
   const now = input.now ?? new Date();
   const due = new Date(input.task.dueAt);
@@ -178,7 +179,12 @@ export function windowsForTask(input: {
   return windows
     .map((window) => ({
       ...window,
-      budgetMin: remainingDayBudget(input.preferences!, busy, window.dateKey),
+      budgetMin: remainingDayBudget(
+        input.preferences!,
+        busy,
+        window.dateKey,
+        input.extraStudyMinutesByDate,
+      ),
     }))
     .filter((window) => (window.budgetMin ?? 0) >= 15);
 }

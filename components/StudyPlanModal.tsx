@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { OverflowFix } from "@/components/OverflowFix";
+import { useStore } from "@/lib/store";
+import { explainUnscheduled } from "@/lib/plannedWork";
 import type { AiStudyPlan, Task } from "@/lib/types";
 import { isExamType } from "@/lib/freeWindows";
 import type { NoTimeReason } from "@/lib/placeStudyPlan";
@@ -61,6 +64,8 @@ export function StudyPlanModal({
 }) {
   const exam = isExamType(task.type);
   const subject = task.className || "General";
+  const { state } = useStore();
+  const overflow = explainUnscheduled(task, state);
 
   return (
     <StudyPlanOverlay onClose={onClose}>
@@ -87,7 +92,14 @@ export function StudyPlanModal({
               )}
             </div>
           )}
-          {!stale && plan.warningMessage && <div className="home-warn mb-3">⚠ {plan.warningMessage}</div>}
+          {!stale && overflow && (
+            <div className="mb-3">
+              <OverflowFix task={task} message={overflow} />
+            </div>
+          )}
+          {!stale && !overflow && plan.warningMessage && (
+            <div className="home-warn mb-3">⚠ {plan.warningMessage}</div>
+          )}
 
           <ul>
             {plan.plan.map((session, index) => (
@@ -141,26 +153,18 @@ export function NoFreeTimeModal({
   reason?: NoTimeReason;
   onClose: () => void;
 }) {
-  const message =
-    reason?.message ??
-    `There is not enough open time before ${dueDay(task)}.`;
+  const { state } = useStore();
+  const overflow = explainUnscheduled(task, state);
+  const message = overflow ?? reason?.message ?? `There is not enough open time before ${dueDay(task)}.`;
   return (
     <StudyPlanOverlay onClose={onClose}>
       <div className="plan-card p-5">
         <p className="text-lg">Task saved</p>
         <p className="mt-1 text-sm text-[var(--ink-soft)]">{task.title} is in your homework list</p>
-        <div className="home-warn mt-4">⚠ {message}</div>
+        <div className="mt-4">
+          <OverflowFix task={task} message={message} />
+        </div>
         <div className="mt-5 flex flex-wrap gap-2">
-          <Link href={`/homework?edit=${encodeURIComponent(task.id)}&field=due`} className="btn work" onClick={onClose}>
-            Change due date
-          </Link>
-          <Link
-            href={`/homework?edit=${encodeURIComponent(task.id)}&field=minutes`}
-            className="btn secondary"
-            onClick={onClose}
-          >
-            Change minutes
-          </Link>
           {reason?.cause === "activity" ? (
             <Link href="/activities" className="btn secondary" onClick={onClose}>
               Go to Activities
