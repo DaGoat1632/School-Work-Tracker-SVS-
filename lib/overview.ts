@@ -269,7 +269,10 @@ export function homeLoad(state: AppState) {
 
 export function upcomingDeadlineRows(state: AppState, now = new Date(), limit = 6) {
   return [...state.tasks]
-    .filter((task) => !task.completed)
+    .filter(
+      (task) =>
+        !task.completed && remainingMinutes(task, state.studySessions ?? []) > 0,
+    )
     .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())
     .slice(0, limit)
     .map((task) => {

@@ -145,15 +145,16 @@ type StoreValue = {
 const StoreContext = createContext<StoreValue | null>(null);
 
 function runPlan(state: AppState): AppState {
+  const cleaned = dropInvalidStudySessions(state);
   const { blocks, warnings } = buildSchedule({
-    tasks: state.tasks,
-    events: state.events,
-    preferences: state.preferences,
-    keptBlocks: state.blocks,
-    studySessions: state.studySessions,
+    tasks: cleaned.tasks,
+    events: cleaned.events,
+    preferences: cleaned.preferences,
+    keptBlocks: cleaned.blocks,
+    studySessions: cleaned.studySessions,
   });
   return {
-    ...state,
+    ...cleaned,
     blocks,
     warnings,
     planReady: true,
@@ -360,6 +361,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       hydrated,
       addTask: (input) => {
         if (isDueDateTimePast(input.dueAt)) return "";
+        clearRemovedUndo();
         const id = uid();
         setState((current) =>
           runPlan({

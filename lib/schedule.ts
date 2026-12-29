@@ -181,6 +181,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       start: null,
       end: null,
       taskId: task.id,
+      completed: false,
     }));
 
   const timed: DayScheduleRow[] = [];
@@ -229,7 +230,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       end: session.endMin,
       sessionId: session.id,
       taskId: session.taskId,
-      completed: Boolean(session.completed || task?.completed),
+      completed: Boolean(session.completed),
       taskCompleted: Boolean(task?.completed),
       detail: session.focus,
     });
