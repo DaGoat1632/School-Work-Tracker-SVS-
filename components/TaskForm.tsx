@@ -14,12 +14,13 @@ import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { isExamType } from "@/lib/freeWindows";
 import { useStore } from "@/lib/store";
+import type { NoTimeReason } from "@/lib/placeStudyPlan";
 import type { AiStudyPlan, Difficulty, Task, TaskPriority, TaskType } from "@/lib/types";
 
 type SavePhase = "idle" | "saving" | "planning";
 type AfterSave =
   | { kind: "plan"; task: Task; plan: AiStudyPlan }
-  | { kind: "noTime"; task: Task }
+  | { kind: "noTime"; task: Task; reason?: NoTimeReason }
   | { kind: "fallback"; task: Task };
 
 const DIFFICULTIES: { value: Difficulty; label: string }[] = [
@@ -125,9 +126,10 @@ export function TaskForm() {
         task,
         events: state.events,
         studySessions: state.studySessions,
+        tasks: [...state.tasks, task],
       });
       if (result.noWindows || !result.plan?.plan.length) {
-        setAfterSave({ kind: "noTime", task });
+        setAfterSave({ kind: "noTime", task, reason: result.reason });
         return;
       }
       saveAiPlan(id, result.plan);
@@ -302,7 +304,11 @@ export function TaskForm() {
           );
         })()}
       {afterSave?.kind === "noTime" && (
-        <NoFreeTimeModal task={afterSave.task} onClose={() => setAfterSave(null)} />
+        <NoFreeTimeModal
+          task={afterSave.task}
+          reason={afterSave.reason}
+          onClose={() => setAfterSave(null)}
+        />
       )}
       {afterSave?.kind === "fallback" && (
         <PlanFallbackModal task={afterSave.task} onClose={() => setAfterSave(null)} />

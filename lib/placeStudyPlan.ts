@@ -12,6 +12,7 @@ import {
 } from "./freeWindows";
 import { isPastDue, sessionEndsAfterDue } from "./due";
 import { stampPlanVersion } from "./planVersion";
+import { sessionBlocksOtherTask } from "./studySessions";
 import { startOfDay, toISODate } from "./time";
 import type { AiPlanSession, AiStudyPlan, FixedEvent, StudySession } from "./types";
 
@@ -125,16 +126,25 @@ export function windowsForTask(input: {
   studySessions?: (Pick<StudySession, "dateKey" | "startMin" | "endMin" | "taskId"> & {
     completed?: boolean;
     parkedByComplete?: boolean;
+    skipped?: boolean;
   })[];
+  tasks?: { id: string; dueAt: string }[];
   now?: Date;
 }): FreeWindow[] {
   const now = input.now ?? new Date();
   const due = new Date(input.task.dueAt);
   if (due.getTime() <= now.getTime()) return [];
   const exam = isExamTask(input.task);
-  const busy = (input.studySessions ?? []).filter(
-    (session) =>
-      !session.parkedByComplete && (session.taskId !== input.task.id || session.completed),
+  const busy = (input.studySessions ?? []).filter((session) =>
+    sessionBlocksOtherTask(
+      {
+        ...session,
+        skipped: Boolean(session.skipped),
+        completed: Boolean(session.completed),
+      },
+      input.task,
+      input.tasks ?? [],
+    ),
   );
   const exclude: string[] = [];
   if (exam) exclude.push(toISODate(due));
@@ -147,6 +157,69 @@ export function windowsForTask(input: {
     dueEndMin: due.getHours() * 60 + due.getMinutes(),
     excludeDateKeys: exclude,
   }).filter((window) => window.dateKey <= toISODate(due) && window.endMin > window.startMin);
+}
+
+export type NoTimeCause = "past" | "study" | "activity" | "short";
+
+export type NoTimeReason = {
+  cause: NoTimeCause;
+  message: string;
+};
+
+export function explainNoFreeTime(input: {
+  task: { id: string; title?: string; type: string; dueAt: string; estimatedMinutes?: number };
+  events: FixedEvent[];
+  studySessions?: StudySession[];
+  tasks?: { id: string; dueAt: string }[];
+  now?: Date;
+  needMin?: number;
+}): NoTimeReason {
+  const now = input.now ?? new Date();
+  const due = new Date(input.task.dueAt);
+  if (due.getTime() <= now.getTime()) {
+    return { cause: "past", message: "The due time has already passed, so nothing can be planned." };
+  }
+  const need = Math.max(15, Math.round(input.needMin ?? hoursForTask(input.task) * 60));
+  const windows = windowsForTask({
+    task: input.task,
+    events: input.events,
+    studySessions: input.studySessions,
+    tasks: input.tasks,
+    now,
+  });
+  const open = windows.reduce((sum, window) => sum + Math.max(0, window.endMin - window.startMin), 0);
+  const holding = (input.studySessions ?? []).filter((session) =>
+    sessionBlocksOtherTask(session, input.task, input.tasks ?? []),
+  );
+  if (windows.length === 0 || open < 15) {
+    if (holding.length > 0) {
+      return {
+        cause: "study",
+        message: "Other study blocks before this due time are already using the open slots.",
+      };
+    }
+    const hasActivity = (input.events ?? []).some((event) => event.category !== "school");
+    if (hasActivity) {
+      return {
+        cause: "activity",
+        message: "Activities fill the time left before this is due.",
+      };
+    }
+    return { cause: "short", message: "There is not enough open time before this is due." };
+  }
+  if (open + 5 < need) {
+    if (holding.length > 0) {
+      return {
+        cause: "study",
+        message: `Other study is in the way, and only ${durationLabel(open)} is free before this is due.`,
+      };
+    }
+    return {
+      cause: "short",
+      message: `Only ${durationLabel(open)} is free before this is due, and this task needs ${durationLabel(need)}.`,
+    };
+  }
+  return { cause: "short", message: "There is not enough open time before this is due." };
 }
 
 export function assertPlanBeforeDue(plan: AiStudyPlan, dueAt: string): AiStudyPlan {

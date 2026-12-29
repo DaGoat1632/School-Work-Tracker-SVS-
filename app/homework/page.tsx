@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MoveDuePanel } from "@/components/MoveDuePanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
 import { TypeIcon } from "@/components/TypeIcon";
@@ -102,10 +102,12 @@ function IconTrash() {
 
 function TaskEditForm({
   task,
+  focusField,
   onCancel,
   onSave,
 }: {
   task: Task;
+  focusField?: string | null;
   onCancel: () => void;
   onSave: (patch: Partial<Task>) => void;
 }) {
@@ -152,10 +154,12 @@ function TaskEditForm({
       <label className={`hw-field ${dueInvalid ? "invalid" : ""}`}>
         <span>Due</span>
         <input
+          id="hw-due"
           type="datetime-local"
           value={dueAt}
           onChange={(event) => setDueAt(event.target.value)}
           aria-invalid={dueInvalid}
+          autoFocus={focusField === "due"}
         />
         {dueInvalid && <p className="due-error">{PAST_DUE_INPUT_MESSAGE}</p>}
       </label>
@@ -189,7 +193,7 @@ function TaskEditForm({
           ))}
         </div>
       </div>
-      <div className="hw-field">
+      <div className="hw-field" id="hw-minutes">
         <span>Hours needed</span>
         <div className="hw-hours">
           {HOUR_OPTIONS.map((option) => (
@@ -224,6 +228,7 @@ function TaskCard({
   now,
   busy,
   editing,
+  editField,
   leaving,
   movingDue,
   onToggle,
@@ -242,6 +247,7 @@ function TaskCard({
   now: Date;
   busy: boolean;
   editing: boolean;
+  editField?: string | null;
   leaving: boolean;
   movingDue: boolean;
   onToggle: () => void;
@@ -349,7 +355,7 @@ function TaskCard({
         </div>
       </div>
       {editing && !task.completed && (
-        <TaskEditForm task={task} onCancel={onCancelEdit} onSave={onSave} />
+        <TaskEditForm task={task} focusField={editField} onCancel={onCancelEdit} onSave={onSave} />
       )}
       {movingDue && pastDue && (
         <MoveDuePanel now={now} onCancel={onCancelMove} onSave={onPickDue} />
@@ -373,6 +379,7 @@ export default function HomeworkPage() {
   const [message, setMessage] = useState("");
   const [openTask, setOpenTask] = useState<Task | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editField, setEditField] = useState<string | null>(null);
   const [removeTaskItem, setRemoveTaskItem] = useState<Task | null>(null);
   const [turnedInItem, setTurnedInItem] = useState<Task | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
@@ -393,6 +400,15 @@ export default function HomeworkPage() {
     : null;
   const openPlan = liveOpen ? planFromStudySessions(liveOpen, state.studySessions) : null;
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const edit = params.get("edit");
+    if (edit) {
+      setEditingId(edit);
+      setEditField(params.get("field"));
+    }
+  }, []);
+
   async function planIt(task: Task) {
     setBusyId(task.id);
     setMessage("");
@@ -401,8 +417,11 @@ export default function HomeworkPage() {
         task,
         events: state.events,
         studySessions: state.studySessions,
+        tasks: state.tasks,
       });
-      if (result.blocked === "pastDue" || result.noWindows || !result.plan) {
+      if (result.blocked === "pastDue") return;
+      if (result.noWindows || !result.plan) {
+        setMessage(result.reason?.message ?? "No free time found before this deadline.");
         return;
       }
       saveAiPlan(task.id, result.plan);
@@ -433,6 +452,7 @@ export default function HomeworkPage() {
         now={now}
         busy={busyId === task.id}
         editing={editingId === task.id}
+        editField={editingId === task.id ? editField : null}
         leaving={leavingId === task.id}
         movingDue={movingDueId === task.id}
         onToggle={() => {
@@ -447,8 +467,14 @@ export default function HomeworkPage() {
         }}
         onPlan={() => planIt(task)}
         onViewPlan={() => setOpenTask(task)}
-        onEdit={() => setEditingId(task.id)}
-        onCancelEdit={() => setEditingId(null)}
+        onEdit={() => {
+          setEditingId(task.id);
+          setEditField(null);
+        }}
+        onCancelEdit={() => {
+          setEditingId(null);
+          setEditField(null);
+        }}
         onSave={(patch) => {
           const needsPlan =
             Boolean(patch.dueAt && patch.dueAt !== task.dueAt) ||
@@ -457,6 +483,7 @@ export default function HomeworkPage() {
             );
           updateTask(task.id, patch);
           setEditingId(null);
+          setEditField(null);
           if (needsPlan) void planIt({ ...task, ...patch });
         }}
         onAskRemove={() => setRemoveTaskItem(task)}

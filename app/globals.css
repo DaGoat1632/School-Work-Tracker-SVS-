@@ -2032,6 +2032,22 @@ a.day-travel:focus-visible {
   text-decoration: line-through;
 }
 
+.day-card.completed-line {
+  padding: 0.35rem 0.65rem;
+  min-height: 0;
+  opacity: 0.8;
+}
+
+.day-card.completed-line .day-card-title {
+  text-decoration: none;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.day-card.completed-line .day-card-inner {
+  gap: 0.45rem;
+}
+
 .day-card-badge {
   margin: 0 0 0.25rem;
   font-size: 0.62rem;

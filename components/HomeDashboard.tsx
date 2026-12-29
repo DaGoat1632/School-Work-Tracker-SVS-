@@ -77,11 +77,16 @@ export function HomeDashboard() {
         </article>
       </section>
 
-      {conflicts.length > 0 && (
+      {(conflicts.length > 0 || state.warnings.length > 0) && (
         <section className="space-y-2">
           {conflicts.map((item) => (
             <div key={item.id} className="home-warn">
               ⚠ {item.text}
+            </div>
+          ))}
+          {state.warnings.map((warning, index) => (
+            <div key={`${warning.taskId ?? "warn"}-${index}`} className="home-warn">
+              ⚠ {warning.message}
             </div>
           ))}
         </section>

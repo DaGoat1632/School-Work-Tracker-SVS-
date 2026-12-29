@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { AiStudyPlan, Task } from "@/lib/types";
 import { isExamType } from "@/lib/freeWindows";
+import type { NoTimeReason } from "@/lib/placeStudyPlan";
 
 function dueDay(task: Task): string {
   return new Date(task.dueAt).toLocaleDateString([], {
@@ -131,25 +132,40 @@ export function StudyPlanModal({
   );
 }
 
-export function NoFreeTimeModal({ task, onClose }: { task: Task; onClose: () => void }) {
+export function NoFreeTimeModal({
+  task,
+  reason,
+  onClose,
+}: {
+  task: Task;
+  reason?: NoTimeReason;
+  onClose: () => void;
+}) {
+  const message =
+    reason?.message ??
+    `There is not enough open time before ${dueDay(task)}.`;
   return (
     <StudyPlanOverlay onClose={onClose}>
       <div className="plan-card p-5">
         <p className="text-lg">Task saved</p>
         <p className="mt-1 text-sm text-[var(--ink-soft)]">{task.title} is in your homework list</p>
-        <div className="home-warn mt-4">⚠ No free time found before this deadline</div>
-        <p className="mt-4 text-sm text-[var(--ink-soft)]">
-          You have activities every evening before {dueDay(task)}. To make time:
-        </p>
-        <ul className="mt-3 space-y-1 text-sm text-[var(--ink-soft)]">
-          <li>· Remove an activity on the Activities page</li>
-          <li>· Ask your teacher for more time</li>
-          <li>· Study during lunch or free periods</li>
-        </ul>
+        <div className="home-warn mt-4">⚠ {message}</div>
         <div className="mt-5 flex flex-wrap gap-2">
-          <Link href="/activities" className="btn work" onClick={onClose}>
-            Go to Activities
+          <Link href={`/homework?edit=${encodeURIComponent(task.id)}&field=due`} className="btn work" onClick={onClose}>
+            Change due date
           </Link>
+          <Link
+            href={`/homework?edit=${encodeURIComponent(task.id)}&field=minutes`}
+            className="btn secondary"
+            onClick={onClose}
+          >
+            Change minutes
+          </Link>
+          {reason?.cause === "activity" ? (
+            <Link href="/activities" className="btn secondary" onClick={onClose}>
+              Go to Activities
+            </Link>
+          ) : null}
           <button type="button" className="btn secondary" onClick={onClose}>
             OK, got it
           </button>

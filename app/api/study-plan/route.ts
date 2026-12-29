@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { buildPlanningPrompt, parseAiStudyPlan } from "@/lib/aiStudyPlan";
 import { isPastDue } from "@/lib/due";
 import { dueIsSoon, isExamTask, type FreeWindow } from "@/lib/freeWindows";
-import { buildLocalStudyPlan, windowsForTask } from "@/lib/placeStudyPlan";
+import { buildLocalStudyPlan, explainNoFreeTime, windowsForTask } from "@/lib/placeStudyPlan";
 import type { FixedEvent, StudySession } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -21,7 +21,12 @@ type Body = {
     canSplit?: boolean;
   };
   events: FixedEvent[];
-  studySessions?: Pick<StudySession, "dateKey" | "startMin" | "endMin" | "taskId">[];
+  studySessions?: (Pick<StudySession, "dateKey" | "startMin" | "endMin" | "taskId"> & {
+    completed?: boolean;
+    skipped?: boolean;
+    parkedByComplete?: boolean;
+  })[];
+  tasks?: { id: string; dueAt: string }[];
   now?: string;
   excludeTaskId?: string;
 };
@@ -60,16 +65,30 @@ export async function POST(request: Request) {
     },
     events: body.events ?? [],
     studySessions: body.studySessions ?? [],
+    tasks: body.tasks ?? [],
     now,
   });
 
   if (windows.length === 0) {
+    const reason = explainNoFreeTime({
+      task: {
+        id: body.excludeTaskId || "new",
+        title: body.task.title,
+        type: body.task.type,
+        dueAt,
+        estimatedMinutes: body.task.estimatedMinutes,
+      },
+      events: body.events ?? [],
+      studySessions: (body.studySessions ?? []) as StudySession[],
+      tasks: body.tasks ?? [],
+      now,
+    });
     return NextResponse.json({
       ok: true,
       noWindows: true,
       windows: [] as FreeWindow[],
-      message:
-        "No free time found before this deadline. Try rescheduling an activity or asking your teacher for more time.",
+      cause: reason.cause,
+      message: reason.message,
     });
   }
 

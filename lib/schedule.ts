@@ -31,6 +31,7 @@ export type DayScheduleRow = {
   travelHint?: string;
   completed?: boolean;
   taskCompleted?: boolean;
+  compactCompleted?: boolean;
   detail?: string;
 };
 
@@ -218,22 +219,17 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       session.dateKey === dayKey &&
       !session.skipped &&
       !session.parkedByComplete &&
+      !session.completed &&
       session.endMin > session.startMin,
   );
-  const parkedDone = (state.studySessions ?? []).filter((session: StudySession) => {
-    if (
-      session.dateKey !== dayKey ||
-      session.skipped ||
-      !session.parkedByComplete ||
-      session.endMin <= session.startMin
-    ) {
+  const doneSessions = (state.studySessions ?? []).filter((session: StudySession) => {
+    if (session.dateKey !== dayKey || session.skipped || session.endMin <= session.startMin) {
       return false;
     }
     const task = (state.tasks ?? []).find((item) => item.id === session.taskId);
-    return Boolean(task?.completed);
+    return Boolean(session.completed || session.parkedByComplete || task?.completed);
   });
-  const sessions = [...liveSessions, ...parkedDone];
-  for (const session of sessions) {
+  for (const session of liveSessions) {
     const task = (state.tasks ?? []).find((item) => item.id === session.taskId);
     timed.push({
       id: session.id,
@@ -243,7 +239,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       end: session.endMin,
       sessionId: session.id,
       taskId: session.taskId,
-      completed: Boolean(session.completed || session.parkedByComplete || task?.completed),
+      completed: false,
       taskCompleted: Boolean(task?.completed),
       detail: session.focus,
     });
@@ -269,7 +265,23 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
 
   timed.sort((a, b) => (a.start ?? 0) - (b.start ?? 0) || (a.end ?? 0) - (b.end ?? 0));
   const freeMinutes = freeSlots.reduce((sum, slot) => sum + slot.minutes, 0);
-  return { rows: [...dueRows, ...timed], freeMinutes };
+  const completedRows: DayScheduleRow[] = doneSessions.map((session) => {
+    const task = (state.tasks ?? []).find((item) => item.id === session.taskId);
+    return {
+      id: session.id,
+      kind: "study" as const,
+      title: `Completed · ${task?.title ?? "session"}`,
+      start: null,
+      end: null,
+      sessionId: session.id,
+      taskId: session.taskId,
+      completed: true,
+      taskCompleted: Boolean(task?.completed),
+      compactCompleted: true,
+      detail: session.focus,
+    };
+  });
+  return { rows: [...dueRows, ...timed, ...completedRows], freeMinutes };
 }
 
 export function scheduleForHome(state: AppState, now = new Date()): DaySchedule {

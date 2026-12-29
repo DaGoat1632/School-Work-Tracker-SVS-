@@ -38,6 +38,7 @@ export default function TaskDetailPage() {
         task,
         events: state.events,
         studySessions: state.studySessions,
+        tasks: state.tasks,
       });
       if (result.blocked === "pastDue" || result.noWindows || !result.plan) return;
       saveAiPlan(task.id, result.plan);
