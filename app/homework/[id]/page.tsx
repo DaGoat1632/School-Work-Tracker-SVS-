@@ -3,19 +3,20 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { HomeworkSessionList } from "@/components/HomeworkSessionList";
 import { ProjectStepsPanel } from "@/components/ProjectStepsPanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
-import { SubtaskDropdown } from "@/components/SubtaskDropdown";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { isExamType } from "@/lib/freeWindows";
 import { isPlanStale } from "@/lib/planVersion";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
+import { visibleStudySessions } from "@/lib/plannedWork";
 import { useStore } from "@/lib/store";
 import { formatDue } from "@/lib/time";
 
 export default function TaskDetailPage() {
   const params = useParams<{ id: string }>();
-  const { state, addPlanToSchedule, saveAiPlan, clickSessionDone, toggleProjectStep } = useStore();
+  const { state, addPlanToSchedule, saveAiPlan, toggleProjectStep } = useStore();
   const task = state.tasks.find((item) => item.id === params.id);
   const sessions = state.studySessions.filter((session) => session.taskId === params.id);
   const [busy, setBusy] = useState(false);
@@ -90,29 +91,13 @@ export default function TaskDetailPage() {
         </div>
       )}
 
-      {sessions.length > 0 && (
+      {(!task.steps || task.steps.length === 0) && (
         <section className="card p-5">
-          <SubtaskDropdown count={sessions.length} noun="session" label="Sessions">
-            <ul className="mt-3 space-y-3">
-              {sessions.map((session) => (
-                <li key={session.id} className="flex items-start gap-3">
-                  <input
-                    type="checkbox"
-                    className="round-check"
-                    checked={session.completed}
-                    onChange={() => clickSessionDone(session.id)}
-                    aria-label={`Mark ${session.focus} done`}
-                  />
-                  <div>
-                    <p className="text-sm">
-                      {session.day} {session.startTime} – {session.endTime}
-                    </p>
-                    <p className="text-xs text-[var(--ink-soft)]">{session.focus}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </SubtaskDropdown>
+          <HomeworkSessionList
+            task={task}
+            sessions={visibleStudySessions(state.studySessions, task.id)}
+            now={new Date()}
+          />
         </section>
       )}
 

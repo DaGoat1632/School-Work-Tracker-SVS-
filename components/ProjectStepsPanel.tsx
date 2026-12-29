@@ -1,10 +1,11 @@
 "use client";
 
 import { SubtaskDropdown } from "@/components/SubtaskDropdown";
-import { formatDuration } from "@/lib/format";
+import { TaskProgress } from "@/components/TaskProgress";
 import { plannedBlockLine, visibleStudySessions } from "@/lib/plannedWork";
 import { stepProgress } from "@/lib/projectSteps";
 import { formatStepDueDay } from "@/lib/time";
+import { useStore } from "@/lib/store";
 import type { ProjectStep, StudySession } from "@/lib/types";
 
 export function ProjectStepsPanel({
@@ -20,19 +21,16 @@ export function ProjectStepsPanel({
   taskId: string;
   sessions?: StudySession[];
 }) {
+  const { clickSessionDone } = useStore();
   const progress = stepProgress(steps);
   const today = now ?? new Date();
   return (
     <div className="project-progress">
-      <div className="project-progress-meta">
-        <span>
-          {progress.doneSteps} of {progress.totalSteps} {progress.totalSteps === 1 ? "step" : "steps"} done
-        </span>
-        <span>{formatDuration(progress.remainingMinutes)} left</span>
-      </div>
-      <div className="project-progress-track" role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}>
-        <span style={{ width: `${progress.percent}%` }} />
-      </div>
+      <TaskProgress
+        doneLabel={`${progress.doneSteps} of ${progress.totalSteps} ${progress.totalSteps === 1 ? "step" : "steps"} done`}
+        remainingMinutes={progress.remainingMinutes}
+        percent={progress.percent}
+      />
       <SubtaskDropdown count={steps.length} noun="step">
         <ul className="project-progress-steps">
           {steps.map((step) => {
@@ -55,10 +53,32 @@ export function ProjectStepsPanel({
                     <span className="project-progress-date">{formatStepDueDay(step.dueAt, today)}</span>
                   </div>
                   <SubtaskDropdown count={planned.length} noun="session">
-                    <ul className="project-planned">
-                      {planned.map((session) => (
-                        <li key={session.id}>{plannedBlockLine(step.title, session, today)}</li>
-                      ))}
+                    <ul className="project-progress-steps">
+                      {planned.map((session) => {
+                        const done = session.completed;
+                        return (
+                          <li
+                            key={session.id}
+                            className={`project-progress-step hw-session-row ${done ? "done" : ""}`}
+                          >
+                            <button
+                              type="button"
+                              className="schedule-done"
+                              aria-label={
+                                done
+                                  ? `Mark ${step.title} session not done`
+                                  : `Mark ${step.title} session done`
+                              }
+                              aria-pressed={done}
+                              onClick={() => clickSessionDone(session.id)}
+                            >
+                              <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
+                              {done ? "Undo" : "Done"}
+                            </button>
+                            <p className="hw-session-line">{plannedBlockLine(step.title, session, today)}</p>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </SubtaskDropdown>
                 </div>

@@ -2294,6 +2294,20 @@ a.day-travel:focus-visible {
   border-color: #b7e0cc;
 }
 
+.hw-session-row {
+  align-items: center;
+}
+
+.hw-session-line {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.hw-session-row.done .hw-session-line {
+  color: var(--ok);
+}
+
 .project-progress-main {
   display: grid;
   gap: 0.28rem;

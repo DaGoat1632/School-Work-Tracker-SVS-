@@ -36,6 +36,33 @@ export function completedMinutes(
     .reduce((sum, session) => sum + sessionMinutes(session), 0);
 }
 
+export function sessionProgress(
+  task: Pick<Task, "id" | "estimatedMinutes">,
+  sessions: (Pick<StudySession, "taskId" | "completed" | "skipped" | "startMin" | "endMin"> & {
+    parkedByComplete?: boolean;
+  })[],
+): {
+  doneCount: number;
+  totalCount: number;
+  remainingMinutes: number;
+  percent: number;
+} {
+  const visible = sessions.filter(
+    (session) => session.taskId === task.id && !session.skipped && !session.parkedByComplete,
+  );
+  const doneCount = visible.filter((session) => session.completed).length;
+  const totalCount = visible.length;
+  const doneMin = completedMinutes(task.id, sessions);
+  const sessionTotal = visible.reduce((sum, session) => sum + sessionMinutes(session), 0);
+  const totalMin = Math.max(task.estimatedMinutes || 0, sessionTotal);
+  return {
+    doneCount,
+    totalCount,
+    remainingMinutes: remainingMinutes(task, sessions),
+    percent: totalMin <= 0 ? 0 : Math.min(100, Math.round((doneMin / totalMin) * 100)),
+  };
+}
+
 export function remainingMinutes(
   task: Pick<Task, "id" | "estimatedMinutes"> & { steps?: { id: string; completed: boolean; estimatedMinutes: number }[] },
   sessions: (Pick<StudySession, "taskId" | "completed" | "skipped" | "startMin" | "endMin"> & {
