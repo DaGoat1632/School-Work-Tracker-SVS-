@@ -15,7 +15,15 @@ export function holdingMinutesOnDay(
   dateKey: string,
 ): number {
   return sessions
-    .filter((session) => session.dateKey === dateKey && sessionHoldsTime(session))
+    .filter(
+      (session) =>
+        session.dateKey === dateKey &&
+        sessionHoldsTime({
+          skipped: Boolean(session.skipped),
+          completed: Boolean(session.completed),
+          parkedByComplete: session.parkedByComplete,
+        }),
+    )
     .reduce((sum, session) => sum + sessionMinutes(session), 0);
 }
 
