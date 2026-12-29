@@ -2308,6 +2308,54 @@ a.day-travel:focus-visible {
   min-width: 0;
 }
 
+.hw-subtasks {
+  margin-top: 0.45rem;
+}
+
+.hw-subtasks-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  list-style: none;
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-size: 12px;
+  user-select: none;
+}
+
+.card > .hw-subtasks > .hw-subtasks-summary {
+  font-size: 1.125rem;
+  color: inherit;
+}
+
+.hw-subtasks-summary::-webkit-details-marker,
+.hw-subtasks-summary::marker {
+  display: none;
+  content: "";
+}
+
+.hw-subtasks-chevron {
+  flex-shrink: 0;
+  color: var(--ink-soft);
+  transition: transform 0.12s ease;
+}
+
+.hw-subtasks[open] > .hw-subtasks-summary .hw-subtasks-chevron {
+  transform: rotate(90deg);
+}
+
+.hw-subtasks-body {
+  margin-top: 0.35rem;
+}
+
+.hw-subtasks-body .project-progress {
+  margin-top: 0;
+}
+
+.project-progress-main .hw-subtasks {
+  margin-top: 0.2rem;
+}
+
 .project-planned,
 .task-planned {
   list-style: none;
