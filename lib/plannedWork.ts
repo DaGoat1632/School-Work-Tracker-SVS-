@@ -74,8 +74,7 @@ export function keepStartedProjectSessions(
     if (session.taskId !== task.id) return true;
     if (session.completed || session.parkedByComplete || session.skipped) return true;
     if (sessionHasStarted(session, now)) return true;
-    const step = task.steps?.find((item) => item.id === session.stepId);
-    return Boolean(step?.completed);
+    return false;
   });
 }
 

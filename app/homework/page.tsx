@@ -349,15 +349,13 @@ function TaskCard({
           {stale && !pastDue && <p className="task-warn">This plan is out of date</p>}
           {!editing &&
             (task.steps && task.steps.length > 0 ? (
-              <SubtaskDropdown count={task.steps.length} noun="step">
-                <ProjectStepsPanel
-                  steps={task.steps}
-                  now={now}
-                  taskId={task.id}
-                  sessions={state.studySessions}
-                  onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
-                />
-              </SubtaskDropdown>
+              <ProjectStepsPanel
+                steps={task.steps}
+                now={now}
+                taskId={task.id}
+                sessions={state.studySessions}
+                onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
+              />
             ) : (
               <SubtaskDropdown count={planned.length} noun="session">
                 <ul className="project-planned task-planned">

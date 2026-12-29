@@ -1,5 +1,6 @@
 import { studySessionsFromPlan } from "./aiStudyPlan";
 import { formatClock, toTimeInput } from "./format";
+import { sessionHasStarted } from "./due";
 import { committedStepMinutes, keepStartedProjectSessions } from "./plannedWork";
 import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
 import { sessionHoldsTime, sessionMinutes } from "./studySessions";
@@ -418,7 +419,10 @@ export function toggleProjectStepState(state: AppState, taskId: string, stepId: 
   let sessions = [...(state.studySessions ?? [])];
   if (completed) {
     sessions = sessions.map((session) =>
-      session.taskId === taskId && session.stepId === stepId && !session.completed
+      session.taskId === taskId &&
+      session.stepId === stepId &&
+      !session.completed &&
+      !sessionHasStarted(session, now)
         ? { ...session, parkedByComplete: true }
         : session,
     );

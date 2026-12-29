@@ -4,12 +4,14 @@ import {
   applyProjectStepPlan,
   DEFAULT_PROJECT_STEPS,
   shouldReplanProjectSteps,
+  stepProgress,
   suggestProjectSteps,
   toggleProjectStepState,
 } from "../lib/projectSteps";
 import { findConflicts } from "../lib/planning";
+import { scheduleForWeekPanel } from "../lib/schedule";
 import { sessionHoldsTime } from "../lib/studySessions";
-import { addDays, combineDateAndTime, formatStepDueDay, startOfDay } from "../lib/time";
+import { addDays, combineDateAndTime, formatStepDueDay, parseISODate, startOfDay } from "../lib/time";
 import { DEFAULT_PREFERENCES } from "../lib/types";
 import type { AppState, Task } from "../lib/types";
 
@@ -100,19 +102,55 @@ assert(
   findConflicts(planned, now, addDays(now, 14)).length === 0,
 );
 
+function afterToggle(state: AppState, taskId: string, stepId: string) {
+  let next = toggleProjectStepState(state, taskId, stepId, now);
+  for (const item of next.tasks) {
+    if (!item.completed && item.steps?.length) next = applyProjectStepPlan(next, item.id, now);
+  }
+  return next;
+}
+
 const firstStep = suggested[0];
-const done = toggleProjectStepState(planned, task.id, firstStep.id, now);
+const holdingBefore = (planned.studySessions ?? []).filter(
+  (session) => session.stepId === firstStep.id && sessionHoldsTime(session),
+);
+assert("R15 has unused study time before the step is done", holdingBefore.length > 0);
+const progressBefore = stepProgress(planned.tasks.find((item) => item.id === task.id)?.steps);
+assert("R15 starts at 0 steps done", progressBefore.doneSteps === 0 && progressBefore.percent === 0);
+
+const done = afterToggle(planned, task.id, firstStep.id);
 const afterDone = done.tasks.find((item) => item.id === task.id)!;
+const progressDone = stepProgress(afterDone.steps);
 assert("marking a step done turns it completed", Boolean(afterDone.steps?.find((step) => step.id === firstStep.id)?.completed));
+assert("R15 updates steps done right away", progressDone.doneSteps === 1 && progressDone.totalSteps === suggested.length);
+assert(
+  "R15 updates time left right away",
+  progressDone.remainingMinutes === progressBefore.remainingMinutes - firstStep.estimatedMinutes,
+);
+assert("R15 updates the progress bar right away", progressDone.percent > progressBefore.percent);
 const openAfterDone = (done.studySessions ?? []).filter(
   (session) => session.taskId === task.id && session.stepId === firstStep.id && sessionHoldsTime(session),
 );
 assert("done step frees unused time", openAfterDone.length === 0);
-const restored = toggleProjectStepState(done, task.id, firstStep.id, now);
+const weekAfterDone = holdingBefore.flatMap((session) => {
+  const day = parseISODate(session.dateKey);
+  return day ? scheduleForWeekPanel(done, day).rows : [];
+});
+assert(
+  "done step does not keep unused blocks on This week",
+  !weekAfterDone.some((row) => row.sessionId && holdingBefore.some((session) => session.id === row.sessionId)),
+);
+const restored = afterToggle(done, task.id, firstStep.id);
 assert(
   "uncheck restores the step",
   restored.tasks.find((item) => item.id === task.id)?.steps?.find((step) => step.id === firstStep.id)?.completed === false,
 );
+const restoredHold = (restored.studySessions ?? []).filter(
+  (session) => session.stepId === firstStep.id && sessionHoldsTime(session),
+);
+assert("uncheck restores unused study time", restoredHold.length > 0);
+const progressRestored = stepProgress(restored.tasks.find((item) => item.id === task.id)?.steps);
+assert("uncheck restores steps done and time left", progressRestored.doneSteps === 0 && progressRestored.percent === 0);
 
 const laterDue = combineDateAndTime(addDays(startOfDay(now), 20), "08:00").toISOString();
 const completedKeep = toggleProjectStepState(planned, task.id, firstStep.id, now);
