@@ -353,6 +353,62 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
   };
 }
 
+export function shouldReplanProjectSteps(
+  previous: ProjectStep[] | undefined,
+  next: ProjectStep[] | undefined,
+): boolean {
+  const before = previous ?? [];
+  const after = next ?? [];
+  if (before.map((step) => step.id).join("|") !== after.map((step) => step.id).join("|")) return true;
+  return after.some((step) => {
+    const match = before.find((item) => item.id === step.id);
+    return !match || match.estimatedMinutes !== step.estimatedMinutes || match.dueAt !== step.dueAt;
+  });
+}
+
+export function applyEditedProjectSteps(
+  state: AppState,
+  taskId: string,
+  patch: Partial<Task>,
+  now = new Date(),
+): AppState {
+  const previous = state.tasks.find((item) => item.id === taskId);
+  if (!previous) return state;
+  let steps = patch.steps ?? previous.steps ?? [];
+  if (patch.dueAt && patch.dueAt !== previous.dueAt) {
+    steps = rescaleUnfinishedStepDates(steps, patch.dueAt, now);
+  }
+  const stepIds = new Set(steps.map((step) => step.id));
+  const sessions = (state.studySessions ?? [])
+    .filter((session) => {
+      if (session.taskId !== taskId) return true;
+      if (session.completed || session.parkedByComplete) return true;
+      return Boolean(session.stepId && stepIds.has(session.stepId));
+    })
+    .map((session) => {
+      const step = steps.find((item) => item.id === session.stepId);
+      return step && session.focus !== step.title ? { ...session, focus: step.title } : session;
+    });
+  const remaining = stepProgress(steps).remainingMinutes;
+  const tasks = state.tasks.map((task) =>
+    task.id === taskId
+      ? {
+          ...task,
+          ...patch,
+          steps,
+          remainingMinutes: patch.remainingMinutes ?? remaining,
+          estimatedMinutes: patch.estimatedMinutes ?? steps.reduce((sum, step) => sum + step.estimatedMinutes, 0),
+        }
+      : task,
+  );
+  const next: AppState = { ...state, tasks, studySessions: sessions, blocks: [], warnings: [] };
+  if (!steps.length) return next;
+  if (!shouldReplanProjectSteps(previous.steps, steps) && !(patch.dueAt && patch.dueAt !== previous.dueAt)) {
+    return next;
+  }
+  return applyProjectStepPlan(next, taskId, now);
+}
+
 export function toggleProjectStepState(state: AppState, taskId: string, stepId: string, now = new Date()): AppState {
   const task = state.tasks.find((item) => item.id === taskId);
   const step = task?.steps?.find((item) => item.id === stepId);
