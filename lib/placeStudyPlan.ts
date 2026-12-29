@@ -458,6 +458,26 @@ export function ensurePlacedPlan(
     const placed = keepDay
       ? windows.find((window) => window.dateKey === session.dateKey)
       : windows.find((window) => window.dateKey === fallback?.dateKey);
+    if (keepDay && placed) {
+      const start = parseClockToMin(session.startTime);
+      const end = parseClockToMin(session.endTime);
+      const duration = Math.max(15, end > start ? end - start : sessionLengthMin(session));
+      const clippedStart = Math.max(start, placed.startMin);
+      const clippedEnd = Math.min(placed.endMin, clippedStart + duration);
+      if (clippedEnd - clippedStart >= 15) {
+        return {
+          ...session,
+          dateKey: session.dateKey,
+          day: placed.day || session.day,
+          date: placed.date || session.date,
+          startTime: formatClock(toTimeInput(clippedStart)),
+          endTime: formatClock(toTimeInput(clippedEnd)),
+          duration: durationLabel(clippedEnd - clippedStart),
+          focus: session.focus || fallback?.focus || `Work on ${task.title}`,
+          tip: session.tip || fallback?.tip || "",
+        };
+      }
+    }
     return {
       ...session,
       dateKey: keepDay ? session.dateKey : fallback?.dateKey,
