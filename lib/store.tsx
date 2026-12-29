@@ -158,6 +158,7 @@ type StoreValue = {
 const StoreContext = createContext<StoreValue | null>(null);
 
 function runPlan(state: AppState, now = new Date()): AppState {
+  try {
   const cleaned = dropInvalidStudySessions(state, now);
   let repaired = repairSavedStudyPlan(cleaned, now);
   for (const task of repaired.tasks) {
@@ -171,12 +172,13 @@ function runPlan(state: AppState, now = new Date()): AppState {
     preferences: repaired.preferences,
     keptBlocks: repaired.blocks,
     studySessions: repaired.studySessions,
-    extraStudyMinutesByDate: repaired.extraStudyMinutesByDate,
+    extraStudyMinutesByDate: repaired.extraStudyMinutesByDate ?? {},
     now,
   });
   return withCanonicalWarnings(
     {
       ...repaired,
+      extraStudyMinutesByDate: repaired.extraStudyMinutesByDate ?? {},
       blocks,
       warnings,
       planReady: true,
@@ -184,6 +186,15 @@ function runPlan(state: AppState, now = new Date()): AppState {
     },
     now,
   );
+  } catch (error) {
+    console.error("runPlan failed", error);
+    return {
+      ...state,
+      extraStudyMinutesByDate: state.extraStudyMinutesByDate ?? {},
+      planReady: true,
+      lastPlannedAt: now.toISOString(),
+    };
+  }
 }
 
 function placedPlanForTask(state: AppState, task: Task, plan: AiStudyPlan) {
