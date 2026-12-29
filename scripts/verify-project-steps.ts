@@ -203,6 +203,39 @@ assert(
   tight.warnings.some((warning) => /doesn't fit before/i.test(warning.message)),
 );
 
+function stepsAppearInOrder(task: Task, sessions: AppState["studySessions"]): boolean {
+  const order = new Map((task.steps ?? []).map((step, index) => [step.id, index]));
+  const held = sessions
+    .filter((session) => session.taskId === task.id && sessionHoldsTime(session) && session.stepId)
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.startMin - b.startMin);
+  let last = -1;
+  for (const session of held) {
+    const index = order.get(session.stepId ?? "") ?? -1;
+    if (index < last) return false;
+    last = index;
+  }
+  return true;
+}
+
+assert("planned default steps stay in order on the calendar", stepsAppearInOrder(task, planned.studySessions));
+
+const fourSteps = [
+  ...suggested,
+  { id: "step-4", title: "Step 4", dueAt: due, estimatedMinutes: 15, completed: false },
+];
+const soccerGap: AppState = {
+  ...state,
+  tasks: [{ ...task, estimatedMinutes: 195, remainingMinutes: 195, steps: fourSteps }],
+  events: seed.events.map((event) =>
+    event.id === "seed-soccer" ? { ...event, startTime: "16:30", endTime: "18:00" } : event,
+  ),
+};
+const fourPlanned = applyProjectStepPlan(soccerGap, task.id, now);
+assert(
+  "a fourth step is not scheduled before Write draft or Edit",
+  stepsAppearInOrder({ ...task, steps: fourSteps }, fourPlanned.studySessions),
+);
+
 const extraStep = { id: "cite", title: "Cite sources", dueAt: due, estimatedMinutes: 45, completed: false };
 assert("adding a step counts as a replan", shouldReplanProjectSteps(suggested, [...suggested, extraStep]));
 assert(
