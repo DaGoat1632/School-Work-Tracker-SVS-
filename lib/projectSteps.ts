@@ -3,6 +3,7 @@ import { formatClock, toTimeInput } from "./format";
 import { sessionHasStarted } from "./due";
 import { doesntFitMessage } from "./overflow";
 import { committedStepMinutes, keepStartedProjectSessions } from "./plannedWork";
+import type { FreeWindow } from "./freeWindows";
 import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
 import { sessionHoldsTime, sessionMinutes } from "./studySessions";
 import { addDays, combineDateAndTime, startOfDay, toISODate, uid } from "./time";
@@ -233,6 +234,33 @@ export function stepProgress(steps: ProjectStep[] | undefined): {
   };
 }
 
+function lastHeldEnd(sessions: StudySession[], stepId: string): { dateKey: string; endMin: number } | null {
+  const mine = sessions
+    .filter((session) => session.stepId === stepId && !session.skipped && !session.parkedByComplete)
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.endMin - b.endMin);
+  const last = mine[mine.length - 1];
+  return last ? { dateKey: last.dateKey, endMin: last.endMin } : null;
+}
+
+function windowsAfter(
+  windows: FreeWindow[],
+  after: { dateKey: string; endMin: number } | null,
+): FreeWindow[] {
+  if (!after) return windows;
+  return windows.flatMap((window) => {
+    if (window.dateKey < after.dateKey) return [];
+    const startMin = window.dateKey === after.dateKey ? Math.max(window.startMin, after.endMin) : window.startMin;
+    if (startMin + 15 > window.endMin) return [];
+    return [
+      {
+        ...window,
+        startMin,
+        hoursAvailable: Math.round(((window.endMin - startMin) / 60) * 10) / 10,
+      },
+    ];
+  });
+}
+
 export function completedStepMinutes(stepId: string, sessions: StudySession[]): number {
   return sessions
     .filter((session) => session.stepId === stepId && session.completed && !session.skipped)
@@ -246,20 +274,26 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
   let sessions = keepStartedProjectSessions(state.studySessions ?? [], task, now);
 
   let missing = 0;
+  let after: { dateKey: string; endMin: number } | null = null;
   for (const step of task.steps) {
+    const heldEnd = lastHeldEnd(sessions, step.id);
+    if (heldEnd) after = heldEnd;
     if (step.completed) continue;
     const left = Math.max(0, step.estimatedMinutes - committedStepMinutes(step.id, sessions));
     if (left < 15) continue;
-    const windows = windowsForTask({
-      task: { id: task.id, type: task.type, dueAt: task.dueAt, title: step.title },
-      events: state.events,
-      studySessions: sessions,
-      tasks: state.tasks,
-      now,
-      includeOwnSessions: true,
-      preferences: state.preferences,
-      extraStudyMinutesByDate: state.extraStudyMinutesByDate,
-    });
+    const windows = windowsAfter(
+      windowsForTask({
+        task: { id: task.id, type: task.type, dueAt: task.dueAt, title: step.title },
+        events: state.events,
+        studySessions: sessions,
+        tasks: state.tasks,
+        now,
+        includeOwnSessions: true,
+        preferences: state.preferences,
+        extraStudyMinutesByDate: state.extraStudyMinutesByDate,
+      }),
+      after,
+    );
     const planTask = {
       ...task,
       title: step.title,
@@ -287,18 +321,22 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
         focus: step.title,
       }));
     sessions = [...sessions, ...generated];
+    after = lastHeldEnd(sessions, step.id) ?? after;
     let leftover = Math.max(0, step.estimatedMinutes - committedStepMinutes(step.id, sessions));
     while (leftover >= 15) {
-      const open = windowsForTask({
-        task: { id: task.id, type: task.type, dueAt: task.dueAt, title: step.title },
-        events: state.events,
-        studySessions: sessions,
-        tasks: state.tasks,
-        now,
-        includeOwnSessions: true,
-        preferences: state.preferences,
-        extraStudyMinutesByDate: state.extraStudyMinutesByDate,
-      });
+      const open = windowsAfter(
+        windowsForTask({
+          task: { id: task.id, type: task.type, dueAt: task.dueAt, title: step.title },
+          events: state.events,
+          studySessions: sessions,
+          tasks: state.tasks,
+          now,
+          includeOwnSessions: true,
+          preferences: state.preferences,
+          extraStudyMinutesByDate: state.extraStudyMinutesByDate,
+        }),
+        after,
+      );
       const window = open.find((item) => item.endMin - item.startMin >= 15);
       if (!window) break;
       const take = Math.min(leftover, window.endMin - window.startMin, window.budgetMin ?? leftover, 90);
@@ -326,7 +364,9 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
         },
       ];
       leftover = Math.max(0, step.estimatedMinutes - committedStepMinutes(step.id, sessions));
+      after = lastHeldEnd(sessions, step.id) ?? after;
     }
+    after = lastHeldEnd(sessions, step.id) ?? after;
     missing += leftover >= 15 ? leftover : 0;
   }
 
