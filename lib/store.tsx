@@ -155,7 +155,12 @@ const StoreContext = createContext<StoreValue | null>(null);
 
 function runPlan(state: AppState, now = new Date()): AppState {
   const cleaned = dropInvalidStudySessions(state, now);
-  const repaired = repairSavedStudyPlan(cleaned, now);
+  let repaired = repairSavedStudyPlan(cleaned, now);
+  for (const task of repaired.tasks) {
+    if (!task.completed && task.steps?.length) {
+      repaired = applyProjectStepPlan(repaired, task.id, now);
+    }
+  }
   const { blocks, warnings } = buildSchedule({
     tasks: repaired.tasks,
     events: repaired.events,

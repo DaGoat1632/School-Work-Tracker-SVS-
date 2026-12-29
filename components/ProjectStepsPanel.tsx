@@ -1,18 +1,23 @@
 "use client";
 
 import { formatDuration } from "@/lib/format";
+import { plannedBlockLine, visibleStudySessions } from "@/lib/plannedWork";
 import { stepProgress } from "@/lib/projectSteps";
 import { formatStepDueDay } from "@/lib/time";
-import type { ProjectStep } from "@/lib/types";
+import type { ProjectStep, StudySession } from "@/lib/types";
 
 export function ProjectStepsPanel({
   steps,
   onToggle,
   now,
+  taskId,
+  sessions = [],
 }: {
   steps: ProjectStep[];
   onToggle: (stepId: string) => void;
   now?: Date;
+  taskId: string;
+  sessions?: StudySession[];
 }) {
   const progress = stepProgress(steps);
   const today = now ?? new Date();
@@ -28,24 +33,36 @@ export function ProjectStepsPanel({
         <span style={{ width: `${progress.percent}%` }} />
       </div>
       <ul className="project-progress-steps">
-        {steps.map((step) => (
-          <li key={step.id} className={`project-progress-step ${step.completed ? "done" : ""}`}>
-            <input
-              type="checkbox"
-              className="round-check"
-              checked={step.completed}
-              onChange={() => onToggle(step.id)}
-              aria-label={`Mark ${step.title} done`}
-            />
-            <div className="project-progress-body">
-              <p className="project-progress-title">
-                <span>{step.title}</span>
-                <span className="project-progress-mins">{step.estimatedMinutes} min</span>
-              </p>
-              <span className="project-progress-date">{formatStepDueDay(step.dueAt, today)}</span>
-            </div>
-          </li>
-        ))}
+        {steps.map((step) => {
+          const planned = visibleStudySessions(sessions, taskId, step.id);
+          return (
+            <li key={step.id} className={`project-progress-step ${step.completed ? "done" : ""}`}>
+              <input
+                type="checkbox"
+                className="round-check"
+                checked={step.completed}
+                onChange={() => onToggle(step.id)}
+                aria-label={`Mark ${step.title} done`}
+              />
+              <div className="project-progress-main">
+                <div className="project-progress-body">
+                  <p className="project-progress-title">
+                    <span>{step.title}</span>
+                    <span className="project-progress-mins">{step.estimatedMinutes} min</span>
+                  </p>
+                  <span className="project-progress-date">{formatStepDueDay(step.dueAt, today)}</span>
+                </div>
+                {planned.length > 0 && (
+                  <ul className="project-planned">
+                    {planned.map((session) => (
+                      <li key={session.id}>{plannedBlockLine(step.title, session, today)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

@@ -1,8 +1,10 @@
 import { formatClock, formatDuration, FREE_TODAY_HEADING } from "./format";
-import { remainingMinutes } from "./studySessions";
+import { windowsForTask } from "./placeStudyPlan";
+import { plannedMinutes, remainingMinutes, sessionIsScheduled, unscheduledMinutes } from "./studySessions";
 import {
   addDays,
   hoursUntil,
+  parseISODate,
   startOfDay,
   toISODate,
   weekday,
@@ -1351,8 +1353,63 @@ export function findBestWorkBlocks(
   return createTaskPlan(task, state, now).sessions;
 }
 
+function taskPlanFromSaved(task: Task, state: AppState, now = new Date()): TaskPlan {
+  const saved = (state.studySessions ?? []).filter(
+    (session) => session.taskId === task.id && sessionIsScheduled(session),
+  );
+  const needed = remainingMinutes(task, state.studySessions ?? []);
+  const planned = plannedMinutes(task.id, state.studySessions ?? []);
+  const remaining = unscheduledMinutes(task, state.studySessions ?? []);
+  const hours = hoursUntil(task.dueAt, now);
+  const openWindows = windowsForTask({
+    task,
+    events: state.events,
+    studySessions: state.studySessions,
+    tasks: state.tasks,
+    now,
+    includeOwnSessions: true,
+    preferences: state.preferences,
+  });
+  const availableBeforeDeadline = openWindows.reduce(
+    (sum, window) =>
+      sum + Math.min(Math.max(0, window.endMin - window.startMin), window.budgetMin ?? Number.POSITIVE_INFINITY),
+    0,
+  );
+  const classified = classifyTaskTrack({
+    hoursUntilDue: hours,
+    remainingMinutes: remaining,
+    availableMinutesBeforeDeadline: availableBeforeDeadline,
+  });
+  return {
+    task,
+    needed,
+    planned,
+    remaining,
+    enough: remaining < 15,
+    status: remaining < 15 ? "on_track" : classified.track === "at_risk" || classified.track === "overdue" ? "behind" : "on_track",
+    track: remaining < 15 ? "on_track" : classified.track,
+    sessions: saved.map((session) => ({
+      taskId: task.id,
+      title: task.title,
+      date: parseISODate(session.dateKey) ?? now,
+      dateKey: session.dateKey,
+      minutes: Math.max(0, session.endMin - session.startMin),
+      startMin: session.startMin,
+      endMin: session.endMin,
+      label: `${Math.max(0, session.endMin - session.startMin)} min`,
+    })),
+    availableBeforeDeadline,
+    shortBy: remaining >= 15 ? Math.max(0, remaining - availableBeforeDeadline) : 0,
+    atRisk: remaining >= 15 && remaining > availableBeforeDeadline,
+  };
+}
+
 export function createTaskPlan(task: Task, state: AppState, now = new Date()): TaskPlan {
-  if (task.completed || neededMinutes(task, state) <= 0) return emptyPlan(task);
+  if (task.completed || remainingMinutes(task, state.studySessions ?? []) <= 0) return emptyPlan(task);
+  const saved = (state.studySessions ?? []).some(
+    (session) => session.taskId === task.id && sessionIsScheduled(session),
+  );
+  if (saved || task.planAddedToSchedule) return taskPlanFromSaved(task, state, now);
   return (
     buildReservedSchedule(state, now).find((plan) => plan.task.id === task.id) ?? emptyPlan(task)
   );

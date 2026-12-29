@@ -17,7 +17,7 @@ import {
 import { isPlanStale } from "@/lib/planVersion";
 import { completedMinutes, remainingMinutes } from "@/lib/studySessions";
 import { homeworkBadge } from "@/lib/overview";
-import { createTaskPlan } from "@/lib/planning";
+import { explainUnscheduled, plannedBlockLine, visibleStudySessions } from "@/lib/plannedWork";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
@@ -265,12 +265,10 @@ function TaskCard({
 }) {
   const { state, toggleProjectStep } = useStore();
   const badge = task.completed ? "OK" : homeworkBadge(task, state, now);
-  const plan = createTaskPlan(task, state, now);
   const pastDue = !task.completed && isPastDue(task.dueAt, now);
   const warn =
-    !task.completed && !pastDue && (plan.track === "at_risk" || plan.track === "overdue")
-      ? "Not enough open time before this is due."
-      : null;
+    !task.completed && !pastDue ? explainUnscheduled(task, state, now) : null;
+  const planned = visibleStudySessions(state.studySessions, task.id);
   const hasPlan =
     Boolean(task.aiPlan?.plan?.length) ||
     state.studySessions.some((session) => session.taskId === task.id && !session.skipped);
@@ -303,12 +301,22 @@ function TaskCard({
           {warn && <p className="task-warn">{warn}</p>}
           {pastDue && <p className="past-due-tag">Past due since {pastDueDateLabel(task.dueAt)}</p>}
           {stale && !pastDue && <p className="task-warn">This plan is out of date</p>}
-          {task.steps && task.steps.length > 0 && (
+          {task.steps && task.steps.length > 0 ? (
             <ProjectStepsPanel
               steps={task.steps}
               now={now}
+              taskId={task.id}
+              sessions={state.studySessions}
               onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
             />
+          ) : (
+            planned.length > 0 && (
+              <ul className="project-planned task-planned">
+                {planned.map((session) => (
+                  <li key={session.id}>{plannedBlockLine(task.title, session, now)}</li>
+                ))}
+              </ul>
+            )
           )}
         </div>
         <div className="hw-actions">

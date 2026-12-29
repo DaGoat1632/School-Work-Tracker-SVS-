@@ -1,3 +1,5 @@
+import { remainingDayBudget } from "./dayBudget";
+import { sessionHasStarted } from "./due";
 import { formatClock, toTimeInput } from "./format";
 import { getFreeWindows } from "./freeWindows";
 import { occupanciesForEventsOnDay } from "./planning";
@@ -110,11 +112,12 @@ function fillUnscheduled(state: AppState, sessions: StudySession[], now: Date): 
     while (left >= 15 && guard < 40) {
       guard += 1;
       const due = new Date(task.dueAt);
+      const holding = next.filter((session) => sessionHoldsTime(session));
       const windows = getFreeWindows({
         events: state.events ?? [],
         fromDate: now,
         toDate: due,
-        busySessions: next.filter((session) => sessionHoldsTime(session)),
+        busySessions: holding,
         dueEndMin: due.getHours() * 60 + due.getMinutes(),
       }).sort((a, b) => {
         const aOwn = ownDays.has(a.dateKey) ? 0 : 1;
@@ -129,7 +132,11 @@ function fillUnscheduled(state: AppState, sessions: StudySession[], now: Date): 
       });
       const window = windows.find((item) => item.endMin - item.startMin >= 15);
       if (!window) break;
-      const take = Math.min(left, window.endMin - window.startMin);
+      const take = Math.min(
+        left,
+        window.endMin - window.startMin,
+        remainingDayBudget(state.preferences, holding, window.dateKey),
+      );
       if (take < 15) break;
       const placed = sessionFromGap(task, window.dateKey, window.day, window.date, window.startMin, take);
       next.push(placed);
@@ -147,7 +154,9 @@ export function repairSavedStudyPlan(state: AppState, now = new Date()): AppStat
   );
   const open = (state.studySessions ?? [])
     .filter((session) => sessionHoldsTime(session))
-    .map((session) => clipOffEvents(session, state.events ?? []))
+    .map((session) =>
+      sessionHasStarted(session, now) ? session : clipOffEvents(session, state.events ?? []),
+    )
     .filter((session): session is StudySession => session != null)
     .sort((a, b) => {
       const taskA = state.tasks.find((task) => task.id === a.taskId);

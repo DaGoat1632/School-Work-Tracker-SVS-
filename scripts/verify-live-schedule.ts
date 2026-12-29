@@ -263,7 +263,7 @@ assert(
 assert(
   "warnings leftover minutes match unscheduled study minutes",
   planned.warnings
-    .filter((warning) => /unscheduled/i.test(warning.message))
+    .filter((warning) => /unscheduled|minutes are missing/i.test(warning.message))
     .every((warning) => {
       const item = planned.tasks.find((task) => task.id === warning.taskId);
       return item ? unscheduledMinutes(item, sessions) >= 15 : false;
