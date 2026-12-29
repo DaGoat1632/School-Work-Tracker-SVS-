@@ -213,13 +213,26 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
     });
   });
 
-  const sessions = (state.studySessions ?? []).filter(
+  const liveSessions = (state.studySessions ?? []).filter(
     (session: StudySession) =>
       session.dateKey === dayKey &&
       !session.skipped &&
       !session.parkedByComplete &&
       session.endMin > session.startMin,
   );
+  const parkedDone = (state.studySessions ?? []).filter((session: StudySession) => {
+    if (
+      session.dateKey !== dayKey ||
+      session.skipped ||
+      !session.parkedByComplete ||
+      session.endMin <= session.startMin
+    ) {
+      return false;
+    }
+    const task = (state.tasks ?? []).find((item) => item.id === session.taskId);
+    return Boolean(task?.completed);
+  });
+  const sessions = [...liveSessions, ...parkedDone];
   for (const session of sessions) {
     const task = (state.tasks ?? []).find((item) => item.id === session.taskId);
     timed.push({
@@ -230,7 +243,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       end: session.endMin,
       sessionId: session.id,
       taskId: session.taskId,
-      completed: Boolean(session.completed),
+      completed: Boolean(session.completed || session.parkedByComplete || task?.completed),
       taskCompleted: Boolean(task?.completed),
       detail: session.focus,
     });
@@ -242,7 +255,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       endMin: slot.endMin,
       minutes: slot.minutes,
     })),
-    sessions.map((session) => ({ startMin: session.startMin, endMin: session.endMin })),
+    liveSessions.map((session) => ({ startMin: session.startMin, endMin: session.endMin })),
   );
   for (const slot of freeSlots) {
     timed.push({

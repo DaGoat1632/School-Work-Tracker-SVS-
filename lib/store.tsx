@@ -544,7 +544,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((current) => toggleSessionCompletedState(current, sessionId));
       },
       clickSessionDone: (sessionId) => {
-        setState((current) => clickSessionDoneState(current, sessionId));
+        setState((current) => {
+          const session = current.studySessions.find((item) => item.id === sessionId);
+          const taskId = session?.taskId;
+          const wasComplete = Boolean(
+            taskId && current.tasks.find((item) => item.id === taskId)?.completed,
+          );
+          const next = clickSessionDoneState(current, sessionId);
+          if (!wasComplete || !taskId) return next;
+          return runPlan(
+            restoreSessionsAfterUncomplete(dropInvalidStudySessions(next), taskId),
+          );
+        });
       },
       completeAllTaskSessions: (taskId) => {
         setState((current) => completeAllSessionsForTask(current, taskId));
