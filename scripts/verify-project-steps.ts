@@ -1,7 +1,9 @@
 import { createSeedState } from "../lib/seed";
 import {
+  applyEditedProjectSteps,
   applyProjectStepPlan,
   DEFAULT_PROJECT_STEPS,
+  shouldReplanProjectSteps,
   suggestProjectSteps,
   toggleProjectStepState,
 } from "../lib/projectSteps";
@@ -161,6 +163,45 @@ const tight = applyProjectStepPlan(
 assert(
   "warns with missing minutes when steps cannot all fit",
   tight.warnings.some((warning) => /minutes are missing/i.test(warning.message)),
+);
+
+const extraStep = { id: "cite", title: "Cite sources", dueAt: due, estimatedMinutes: 45, completed: false };
+assert("adding a step counts as a replan", shouldReplanProjectSteps(suggested, [...suggested, extraStep]));
+assert(
+  "renaming a step does not count as a replan",
+  !shouldReplanProjectSteps(suggested, suggested.map((step, index) => (index === 0 ? { ...step, title: "Read sources" } : step))),
+);
+const afterAdd = applyEditedProjectSteps(
+  planned,
+  task.id,
+  { steps: [...suggested, extraStep], estimatedMinutes: 225, remainingMinutes: 225 },
+  now,
+);
+assert(
+  "a new step is placed on the calendar",
+  afterAdd.studySessions.some((session) => session.stepId === extraStep.id && sessionHoldsTime(session)),
+);
+assert(
+  "adding a step keeps earlier planned steps",
+  suggested.every(
+    (step) =>
+      step.estimatedMinutes < 15 ||
+      afterAdd.studySessions.some((session) => session.stepId === step.id && sessionHoldsTime(session)),
+  ),
+);
+const renamedOnly = applyEditedProjectSteps(
+  planned,
+  task.id,
+  {
+    steps: planned.tasks.find((item) => item.id === task.id)!.steps!.map((step, index) =>
+      index === 0 ? { ...step, title: "Read sources" } : step,
+    ),
+  },
+  now,
+);
+assert(
+  "renaming a step updates block titles without dropping them",
+  renamedOnly.studySessions.some((session) => session.stepId === firstStep.id && session.focus === "Read sources"),
 );
 
 if (failures.length) {

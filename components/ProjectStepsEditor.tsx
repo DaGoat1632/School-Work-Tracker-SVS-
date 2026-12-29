@@ -131,16 +131,21 @@ export function ProjectStepsEditor({
         type="button"
         className="btn secondary"
         onClick={() =>
-          commit([
-            ...steps,
-            {
-              id: uid(),
-              title: `Step ${steps.length + 1}`,
-              dueAt: dueAt,
-              estimatedMinutes: 15,
-              completed: false,
-            },
-          ])
+          onChange(
+            clampStepsBeforeDue(
+              [
+                ...steps,
+                {
+                  id: uid(),
+                  title: `Step ${steps.length + 1}`,
+                  dueAt,
+                  estimatedMinutes: 15,
+                  completed: false,
+                },
+              ],
+              dueAt,
+            ),
+          )
         }
       >
         + Add step

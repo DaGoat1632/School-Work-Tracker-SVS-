@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { MoveDuePanel } from "@/components/MoveDuePanel";
+import { ProjectStepsEditor } from "@/components/ProjectStepsEditor";
 import { ProjectStepsPanel } from "@/components/ProjectStepsPanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
 import { SubtaskDropdown } from "@/components/SubtaskDropdown";
@@ -19,11 +20,17 @@ import { isPlanStale } from "@/lib/planVersion";
 import { completedMinutes, remainingMinutes } from "@/lib/studySessions";
 import { homeworkBadge } from "@/lib/overview";
 import { explainUnscheduled, plannedBlockLine, visibleStudySessions } from "@/lib/plannedWork";
+import {
+  alignStepMinutes,
+  clampStepsBeforeDue,
+  isProjectTask,
+  stepProgress,
+} from "@/lib/projectSteps";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
 import { formatDue } from "@/lib/time";
-import type { Difficulty, StudySession, Task, TaskPriority } from "@/lib/types";
+import type { Difficulty, ProjectStep, StudySession, Task, TaskPriority } from "@/lib/types";
 import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 const HOUR_OPTIONS = [
@@ -120,20 +127,43 @@ function TaskEditForm({
   const [hoursTouched, setHoursTouched] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>(task.difficulty);
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
+  const [steps, setSteps] = useState<ProjectStep[]>(task.steps ?? []);
+  const editingSteps = isProjectTask(task) || steps.length > 0;
 
   const dueUnchanged = toDateTimeLocal(task.dueAt) === dueAt;
   const dueInvalid = Boolean(dueAt) && isDueDateTimePast(dueAt) && !dueUnchanged;
+  const dueIso = dueAt ? new Date(dueAt).toISOString() : task.dueAt;
+  const stepMinutes = steps.reduce((sum, step) => sum + (step.estimatedMinutes || 0), 0);
+
+  useEffect(() => {
+    if (!editingSteps || !dueAt || !Number.isFinite(new Date(dueIso).getTime())) return;
+    setSteps((current) =>
+      clampStepsBeforeDue(
+        hoursTouched ? alignStepMinutes(current, minutes) : current,
+        dueIso,
+      ),
+    );
+  }, [dueAt, dueIso, editingSteps, hoursTouched, minutes]);
 
   function save() {
     if (!title.trim() || !dueAt) return;
     if (!canSaveDueAt(dueAt, new Date(), task.dueAt)) return;
+    const nextSteps = editingSteps ? clampStepsBeforeDue(steps, dueIso) : undefined;
     onSave({
       title: title.trim(),
       className: className.trim(),
-      dueAt: new Date(dueAt).toISOString(),
-      ...(hoursTouched ? { estimatedMinutes: minutes, remainingMinutes: minutes } : {}),
+      dueAt: dueIso,
+      ...(hoursTouched || nextSteps
+        ? {
+            estimatedMinutes: nextSteps?.length ? stepMinutes : minutes,
+            remainingMinutes: nextSteps?.length ? stepProgress(nextSteps).remainingMinutes : minutes,
+          }
+        : {}),
       difficulty,
       priority,
+      ...(nextSteps && (nextSteps.length > 0 || (task.steps?.length ?? 0) > 0)
+        ? { steps: nextSteps }
+        : {}),
     });
   }
 
@@ -213,6 +243,21 @@ function TaskEditForm({
           ))}
         </div>
       </div>
+      {editingSteps && (
+        <ProjectStepsEditor
+          steps={steps}
+          dueAt={dueIso}
+          totalMinutes={hoursTouched ? minutes : stepMinutes || task.estimatedMinutes}
+          onChange={(next) => {
+            setSteps(next);
+            const sum = next.reduce((acc, step) => acc + (step.estimatedMinutes || 0), 0);
+            if (sum !== minutes) {
+              setHoursTouched(true);
+              setMinutes(sum);
+            }
+          }}
+        />
+      )}
       <div className="hw-edit-actions">
         <button type="button" className="hw-cancel" onClick={onCancel}>
           Cancel
@@ -302,25 +347,26 @@ function TaskCard({
           {warn && <p className="task-warn">{warn}</p>}
           {pastDue && <p className="past-due-tag">Past due since {pastDueDateLabel(task.dueAt)}</p>}
           {stale && !pastDue && <p className="task-warn">This plan is out of date</p>}
-          {task.steps && task.steps.length > 0 ? (
-            <SubtaskDropdown count={task.steps.length} noun="step">
-              <ProjectStepsPanel
-                steps={task.steps}
-                now={now}
-                taskId={task.id}
-                sessions={state.studySessions}
-                onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
-              />
-            </SubtaskDropdown>
-          ) : (
-            <SubtaskDropdown count={planned.length} noun="session">
-              <ul className="project-planned task-planned">
-                {planned.map((session) => (
-                  <li key={session.id}>{plannedBlockLine(task.title, session, now)}</li>
-                ))}
-              </ul>
-            </SubtaskDropdown>
-          )}
+          {!editing &&
+            (task.steps && task.steps.length > 0 ? (
+              <SubtaskDropdown count={task.steps.length} noun="step">
+                <ProjectStepsPanel
+                  steps={task.steps}
+                  now={now}
+                  taskId={task.id}
+                  sessions={state.studySessions}
+                  onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
+                />
+              </SubtaskDropdown>
+            ) : (
+              <SubtaskDropdown count={planned.length} noun="session">
+                <ul className="project-planned task-planned">
+                  {planned.map((session) => (
+                    <li key={session.id}>{plannedBlockLine(task.title, session, now)}</li>
+                  ))}
+                </ul>
+              </SubtaskDropdown>
+            ))}
         </div>
         <div className="hw-actions">
           {!task.completed && pastDue && (
@@ -505,7 +551,9 @@ export default function HomeworkPage() {
           updateTask(task.id, patch);
           setEditingId(null);
           setEditField(null);
-          if (needsPlan && !task.steps?.length) void planIt({ ...task, ...patch });
+          if (needsPlan && !task.steps?.length && !patch.steps?.length) {
+            void planIt({ ...task, ...patch });
+          }
         }}
         onAskRemove={() => setRemoveTaskItem(task)}
         onMoveDue={() => {

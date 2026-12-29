@@ -14,8 +14,8 @@ import { planFromStudySessions, studySessionsFromPlan } from "./aiStudyPlan";
 import { ensurePlacedPlan } from "./placeStudyPlan";
 import { placedWindowsForTask, replanLaterDueStudy, restoreOpenSessionsOrWarn } from "./replanStudy";
 import {
+  applyEditedProjectSteps,
   applyProjectStepPlan,
-  rescaleUnfinishedStepDates,
   toggleProjectStepState,
 } from "./projectSteps";
 import { repairSavedStudyPlan } from "./repairStudyPlan";
@@ -418,20 +418,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               !("completed" in patch),
           );
           const replan = dueChanged || hoursChanged || remainingChanged;
-          if (previous?.steps?.length && dueChanged && patch.dueAt) {
-            const steps = rescaleUnfinishedStepDates(previous.steps, patch.dueAt);
-            const tasks = current.tasks.map((task) =>
-              task.id === id ? { ...task, ...patch, steps } : task,
-            );
-            const sessions = current.studySessions.filter((session) => {
-              if (session.taskId !== id) return true;
-              if (session.completed || session.parkedByComplete) return true;
-              const step = steps.find((item) => item.id === session.stepId);
-              return Boolean(step?.completed);
-            });
-            return runPlan(
-              applyProjectStepPlan({ ...current, tasks, studySessions: sessions, blocks: [], warnings: [] }, id),
-            );
+          const editingProjectSteps =
+            Array.isArray(patch.steps) &&
+            (patch.steps.length > 0 || Boolean(previous?.steps?.length));
+          if (previous && (editingProjectSteps || (previous.steps?.length && dueChanged))) {
+            return runPlan(applyEditedProjectSteps(current, id, patch));
           }
           if (previous?.completed && patch.completed === false) {
             return runPlan(
