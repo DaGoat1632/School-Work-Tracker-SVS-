@@ -255,6 +255,12 @@ const weekendPlan = state({
 });
 const chemAsk = clickSessionDone(weekendPlan, "chem-sat");
 assert("done with other open sessions asks which to mark", chemAsk.sessionDonePromptId === "chem-sat");
+const oneBlockAsk = clickSessionDone(fixture, "sess-history");
+assert(
+  "done on a single session still asks this or all",
+  oneBlockAsk.sessionDonePromptId === "sess-history" &&
+    oneBlockAsk.studySessions.every((session) => !session.completed),
+);
 assert(
   "ask does not mark sibling sessions yet",
   chemAsk.studySessions.every((session) => !session.completed),
@@ -842,9 +848,40 @@ void (async () => {
     markedDone.studySessions.find((session) => session.id === "sess-history")?.parkedByComplete ===
       true && markedDone.tasks.find((item) => item.id === "history")?.completed === true,
   );
+  const doneHome = scheduleForHome(markedDone, tuesday);
   assert(
-    "parked blocks leave the week board",
-    !scheduleForWeekPanel(markedDone, tuesday).rows.some((row) => row.sessionId === "sess-history"),
+    "completed homework stays on home so it can be undone",
+    doneHome.rows.some((row) => row.sessionId === "sess-history" && row.completed === true),
+  );
+  assert(
+    "parked blocks do not use free time",
+    doneHome.freeMinutes > scheduleForHome(fixture, tuesday).freeMinutes,
+  );
+  const fromHomeUndo = clickSessionDone(markedDone, "sess-history");
+  assert(
+    "home undo reopens the task",
+    fromHomeUndo.tasks.find((item) => item.id === "history")?.completed === false &&
+      fromHomeUndo.studySessions.find((session) => session.id === "sess-history")?.parkedByComplete ===
+        false,
+  );
+  const finishedThenComplete = confirmTaskComplete(finished, "history");
+  const undoFinished = clickSessionDone(finishedThenComplete, "sess-history");
+  assert(
+    "home undo after finishing every sitting restores remaining time",
+    undoFinished.tasks.find((item) => item.id === "history")?.completed === false &&
+      remainingMinutes(undoFinished.tasks[0], undoFinished.studySessions) === 240 &&
+      undoFinished.studySessions
+        .filter((session) => session.taskId === "history")
+        .every((session) => !session.completed && !session.parkedByComplete),
+  );
+  const allMarked = completeAllSessionsForTask(weekendPlan, "chem");
+  const undoAll = clickSessionDone(allMarked, "chem-sat");
+  assert(
+    "undo after all sessions reopens every sitting",
+    undoAll.studySessions
+      .filter((session) => session.taskId === "chem")
+      .every((session) => session.completed === false) &&
+      remainingMinutes(undoAll.tasks[0], undoAll.studySessions) === 90,
   );
   const reopened = uncompleteTask(markedDone, "history");
   assert(

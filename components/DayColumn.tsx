@@ -82,7 +82,7 @@ export function ScheduleEventCard({
             <p className="day-card-title">{title}</p>
             {time ? <p className="day-card-time">{time}</p> : null}
             <p className="day-card-meta">{scheduleTypeLine(typeLabel, minutes, Boolean(time), conflict)}</p>
-            {row.kind === "study" && row.sessionId && !row.taskCompleted && (
+            {row.kind === "study" && row.sessionId && (
               <button
                 type="button"
                 className="day-card-done"
@@ -91,7 +91,7 @@ export function ScheduleEventCard({
                 onClick={() => clickSessionDone(row.sessionId!)}
               >
                 <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
-                Done
+                {done ? "Undo" : "Done"}
               </button>
             )}
           </div>

@@ -76,14 +76,47 @@ export function completeAllSessionsForTask(state: AppState, taskId: string): App
   return withRemainingPrompt(state, taskId, studySessions, true);
 }
 
+export function reopenTaskSessions(state: AppState, taskId: string): AppState {
+  const studySessions = (state.studySessions ?? []).map((item) =>
+    item.taskId === taskId
+      ? { ...item, completed: false, skipped: false, parkedByComplete: false }
+      : item,
+  );
+  return {
+    ...state,
+    studySessions,
+    completePromptTaskId: state.completePromptTaskId === taskId ? null : state.completePromptTaskId,
+    tasks: state.tasks.map((task) =>
+      task.id === taskId
+        ? {
+            ...task,
+            completed: false,
+            remainingMinutes: remainingMinutes(task, studySessions),
+          }
+        : task,
+    ),
+  };
+}
+
 export function clickSessionDone(state: AppState, sessionId: string): AppState {
   const sessions = state.studySessions ?? [];
   const session = sessions.find((item) => item.id === sessionId);
   if (!session) return state;
-  if (session.completed) return toggleSessionCompleted(state, sessionId);
-  const others = openSessionsForTask(state, session.taskId).filter((item) => item.id !== sessionId);
-  if (others.length > 0) return { ...state, sessionDonePromptId: sessionId };
-  return toggleSessionCompleted(state, sessionId);
+  const task = state.tasks.find((item) => item.id === session.taskId);
+  if (task?.completed) {
+    const parkedOpen = sessions.some(
+      (item) => item.taskId === task.id && item.parkedByComplete && !item.completed,
+    );
+    return parkedOpen ? uncompleteTask(state, task.id) : reopenTaskSessions(state, task.id);
+  }
+  if (session.completed) {
+    const mine = sessions.filter((item) => item.taskId === session.taskId && !item.skipped);
+    if (mine.length > 0 && mine.every((item) => item.completed)) {
+      return reopenTaskSessions(state, session.taskId);
+    }
+    return toggleSessionCompleted(state, sessionId);
+  }
+  return { ...state, sessionDonePromptId: sessionId };
 }
 
 export function sessionAwaitingDoneChoice(state: AppState): StudySession | null {
