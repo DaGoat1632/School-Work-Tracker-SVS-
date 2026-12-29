@@ -9,8 +9,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
+import { DuplicateTaskModal } from "@/components/DuplicateTaskModal";
 import { IconMic } from "@/components/Icons";
 import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "@/lib/due";
+import { duplicateTaskMessage, findDuplicateTask } from "@/lib/duplicateTask";
 import { detectTimeConflicts } from "@/lib/planning";
 import { canSpeak, speakText, stopSpeaking, unlockAudio } from "@/lib/speech";
 import { useStore } from "@/lib/store";
@@ -20,6 +23,7 @@ import {
   shouldSkipVoiceModel,
   taskByIdOrName,
   type VoiceIntent,
+  type VoiceTaskDraft,
 } from "@/lib/voice";
 
 const SPEECH_PAUSE_MS = 2000;
@@ -90,7 +94,9 @@ export function VoiceUiProvider({ children }: { children: ReactNode }) {
 }
 
 function VoicePanel({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
   const { state, addEvent, addTask, updateTask, updatePreferences } = useStore();
+  const [duplicate, setDuplicate] = useState<{ existingId: string; task: VoiceTaskDraft } | null>(null);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState("");
@@ -154,9 +160,19 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           message = `${intent.reply} That overlaps ${hits[0].left.title === intent.event.title ? hits[0].right.title : hits[0].left.title}.`;
         }
       }
+      if (intent.kind === "duplicate_task") {
+        const existing = state.tasks.find((task) => task.id === intent.existingId);
+        if (existing) setDuplicate({ existingId: existing.id, task: intent.task });
+      }
       if (intent.kind === "add_task") {
-        const id = addTask(intent.task);
-        if (!id) message = PAST_DUE_VOICE_MESSAGE;
+        const existing = findDuplicateTask(state.tasks, intent.task);
+        if (existing) {
+          setDuplicate({ existingId: existing.id, task: intent.task });
+          message = duplicateTaskMessage(existing);
+        } else {
+          const id = addTask(intent.task);
+          if (!id) message = PAST_DUE_VOICE_MESSAGE;
+        }
       }
       if (intent.kind === "set_due") {
         const task = taskByIdOrName(state, intent.taskId);
@@ -487,6 +503,28 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
+      {duplicate &&
+        (() => {
+          const existing = state.tasks.find((task) => task.id === duplicate.existingId);
+          if (!existing) return null;
+          return (
+            <DuplicateTaskModal
+              existing={existing}
+              onCancel={() => setDuplicate(null)}
+              onView={() => {
+                setDuplicate(null);
+                onClose();
+                router.push(`/homework/${existing.id}`);
+              }}
+              onAddAnyway={() => {
+                const draft = duplicate.task;
+                setDuplicate(null);
+                const id = addTask(draft);
+                void playReply(id ? `Added ${draft.title}.` : PAST_DUE_VOICE_MESSAGE);
+              }}
+            />
+          );
+        })()}
     </div>
   );
 }

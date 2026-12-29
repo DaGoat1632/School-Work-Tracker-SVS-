@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { DuplicateTaskModal } from "@/components/DuplicateTaskModal";
 import { IconMic } from "@/components/Icons";
 import { useVoiceUi } from "@/components/VoiceAssistant";
 import {
@@ -9,6 +11,7 @@ import {
   StudyPlanModal,
 } from "@/components/StudyPlanModal";
 import { canSaveDueAt, isDueDateTimePast, PAST_DUE_INPUT_MESSAGE } from "@/lib/due";
+import { findDuplicateTask } from "@/lib/duplicateTask";
 import { TASK_TYPES } from "@/lib/labels";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
@@ -50,9 +53,22 @@ function pause(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+type PendingTask = {
+  title: string;
+  className: string;
+  type: TaskType;
+  dueAt: string;
+  estimatedMinutes: number;
+  difficulty: Difficulty;
+  priority: TaskPriority;
+  canSplit: boolean;
+};
+
 export function TaskForm() {
   const { addTask, saveAiPlan, addPlanToSchedule, state } = useStore();
+  const router = useRouter();
   const voice = useVoiceUi();
+  const savingRef = useRef(false);
   const [title, setTitle] = useState("");
   const [className, setClassName] = useState("");
   const [type, setType] = useState<TaskType>("homework");
@@ -64,6 +80,7 @@ export function TaskForm() {
   const [phase, setPhase] = useState<SavePhase>("idle");
   const [dots, setDots] = useState(1);
   const [afterSave, setAfterSave] = useState<AfterSave | null>(null);
+  const [duplicate, setDuplicate] = useState<{ existing: Task; pending: PendingTask } | null>(null);
 
   useEffect(() => {
     if (phase !== "planning") {
@@ -76,49 +93,45 @@ export function TaskForm() {
 
   const dueInvalid = Boolean(dueAt) && isDueDateTimePast(dueAt);
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!title.trim() || !dueAt) return;
-    if (!canSaveDueAt(dueAt, new Date())) return;
-
-    const exam = isExamType(type) || /\b(test|quiz|exam)\b/i.test(title);
-    const minutes = Number.isFinite(estimatedMinutes) ? Math.max(10, estimatedMinutes) : exam ? 120 : 45;
-    const dueIso = new Date(dueAt).toISOString();
-    const split = exam ? true : canSplit;
-
+  async function savePending(pending: PendingTask) {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setPhase("saving");
     await pause(400);
 
-    const savedTitle = title.trim();
-    const savedClass = className.trim();
     const id = addTask({
-      title: savedTitle,
-      className: savedClass,
-      type,
-      dueAt: dueIso,
-      estimatedMinutes: minutes,
-      difficulty,
-      priority: exam ? (priority === "low" ? "medium" : priority) : priority,
-      canSplit: split,
+      title: pending.title,
+      className: pending.className,
+      type: pending.type,
+      dueAt: pending.dueAt,
+      estimatedMinutes: pending.estimatedMinutes,
+      difficulty: pending.difficulty,
+      priority: pending.priority,
+      canSplit: pending.canSplit,
     });
+    if (!id) {
+      savingRef.current = false;
+      setPhase("idle");
+      return;
+    }
     const task: Task = {
       id,
-      title: savedTitle,
-      className: savedClass,
-      type,
-      dueAt: dueIso,
-      estimatedMinutes: minutes,
-      remainingMinutes: minutes,
-      difficulty,
-      priority: exam ? (priority === "low" ? "medium" : priority) : priority,
-      canSplit: split,
+      title: pending.title,
+      className: pending.className,
+      type: pending.type,
+      dueAt: pending.dueAt,
+      estimatedMinutes: pending.estimatedMinutes,
+      remainingMinutes: pending.estimatedMinutes,
+      difficulty: pending.difficulty,
+      priority: pending.priority,
+      canSplit: pending.canSplit,
       completed: false,
       createdAt: new Date().toISOString(),
     };
 
     setTitle("");
     setClassName("");
-    setEstimatedMinutes(type === "project" ? 120 : 45);
+    setEstimatedMinutes(pending.type === "project" ? 120 : 45);
     setPhase("planning");
 
     try {
@@ -142,8 +155,37 @@ export function TaskForm() {
       console.error("Plan generation error:", error);
       setAfterSave({ kind: "fallback", task });
     } finally {
+      savingRef.current = false;
       setPhase("idle");
     }
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (savingRef.current || phase !== "idle") return;
+    if (!title.trim() || !dueAt) return;
+    if (!canSaveDueAt(dueAt, new Date())) return;
+
+    const exam = isExamType(type) || /\b(test|quiz|exam)\b/i.test(title);
+    const minutes = Number.isFinite(estimatedMinutes) ? Math.max(10, estimatedMinutes) : exam ? 120 : 45;
+    const dueIso = new Date(dueAt).toISOString();
+    const split = exam ? true : canSplit;
+    const pending: PendingTask = {
+      title: title.trim(),
+      className: className.trim(),
+      type,
+      dueAt: dueIso,
+      estimatedMinutes: minutes,
+      difficulty,
+      priority: exam ? (priority === "low" ? "medium" : priority) : priority,
+      canSplit: split,
+    };
+    const existing = findDuplicateTask(state.tasks, pending);
+    if (existing) {
+      setDuplicate({ existing, pending });
+      return;
+    }
+    await savePending(pending);
   }
 
   const busy = phase !== "idle";
@@ -312,6 +354,22 @@ export function TaskForm() {
       )}
       {afterSave?.kind === "fallback" && (
         <PlanFallbackModal task={afterSave.task} onClose={() => setAfterSave(null)} />
+      )}
+      {duplicate && (
+        <DuplicateTaskModal
+          existing={duplicate.existing}
+          onCancel={() => setDuplicate(null)}
+          onView={() => {
+            const id = duplicate.existing.id;
+            setDuplicate(null);
+            router.push(`/homework/${id}`);
+          }}
+          onAddAnyway={() => {
+            const pending = duplicate.pending;
+            setDuplicate(null);
+            void savePending(pending);
+          }}
+        />
       )}
     </div>
   );

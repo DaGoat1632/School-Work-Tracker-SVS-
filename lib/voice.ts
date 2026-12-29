@@ -1,4 +1,5 @@
 import { isDueDateTimePast, isPastDue, PAST_DUE_VOICE_MESSAGE } from "./due";
+import { duplicateTaskMessage, findDuplicateTask } from "./duplicateTask";
 import { formatClockRange } from "./format";
 import {
   dayFreeMinutes,
@@ -36,6 +37,12 @@ export type VoiceTaskDraft = Omit<
 export type VoiceIntent =
   | { kind: "add_event"; event: VoiceEventDraft; reply: string }
   | { kind: "add_task"; task: VoiceTaskDraft; reply: string }
+  | {
+      kind: "duplicate_task";
+      existingId: string;
+      task: VoiceTaskDraft;
+      reply: string;
+    }
   | { kind: "set_due"; taskId: string; dueAt: string; reply: string }
   | { kind: "answer"; reply: string; offerPastDue?: boolean }
   | { kind: "clarify"; reply: string };
@@ -130,7 +137,21 @@ export function interpretVoice(
   if (question) return answerQuestion(text, state, now);
 
   const task = parseAddTask(text, now);
-  if (task) return rejectPastDueIntent(task, now);
+  if (task) {
+    const intent = rejectPastDueIntent(task, now);
+    if (intent.kind === "add_task") {
+      const existing = findDuplicateTask(state.tasks, intent.task);
+      if (existing) {
+        return {
+          kind: "duplicate_task",
+          existingId: existing.id,
+          task: intent.task,
+          reply: duplicateTaskMessage(existing, now),
+        };
+      }
+    }
+    return intent;
+  }
 
   const event = parseAddEvent(text, now);
   if (event) return event;
