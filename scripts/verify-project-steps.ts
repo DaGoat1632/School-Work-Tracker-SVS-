@@ -7,7 +7,7 @@ import {
 } from "../lib/projectSteps";
 import { findConflicts } from "../lib/planning";
 import { sessionHoldsTime } from "../lib/studySessions";
-import { addDays, combineDateAndTime, startOfDay } from "../lib/time";
+import { addDays, combineDateAndTime, formatStepDueDay, startOfDay } from "../lib/time";
 import { DEFAULT_PREFERENCES } from "../lib/types";
 import type { AppState, Task } from "../lib/types";
 
@@ -28,6 +28,25 @@ assert(
 assert(
   "step minutes add up to the total",
   suggested.reduce((sum, step) => sum + step.estimatedMinutes, 0) === 180,
+);
+const lastSuggested = suggested[suggested.length - 1];
+const eveningBeforeDue = combineDateAndTime(addDays(startOfDay(new Date(due)), -1), "20:00");
+assert(
+  "last step finishes the evening before the final due",
+  lastSuggested.dueAt === eveningBeforeDue.toISOString(),
+);
+assert(
+  "step dates are evenings, never 7:00 or 8:00 AM",
+  suggested.every((step) => {
+    const hour = new Date(step.dueAt).getHours();
+    return hour !== 7 && hour !== 8 && hour >= 16;
+  }),
+);
+assert("Today pill has no Due or time", formatStepDueDay(now.toISOString(), now) === "Today");
+assert("Tomorrow pill has no Due or time", formatStepDueDay(addDays(now, 1).toISOString(), now) === "Tomorrow");
+assert(
+  "later step pills look like Tue, Dec 29",
+  formatStepDueDay(new Date(2026, 11, 29, 20, 0, 0).toISOString(), new Date(2026, 11, 27, 12, 0, 0)) === "Tue, Dec 29",
 );
 
 const renamed = suggested.map((step, index) =>
