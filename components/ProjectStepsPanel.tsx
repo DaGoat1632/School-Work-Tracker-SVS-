@@ -1,5 +1,6 @@
 "use client";
 
+import { SubtaskDropdown } from "@/components/SubtaskDropdown";
 import { formatDuration } from "@/lib/format";
 import { plannedBlockLine, visibleStudySessions } from "@/lib/plannedWork";
 import { stepProgress } from "@/lib/projectSteps";
@@ -52,13 +53,13 @@ export function ProjectStepsPanel({
                   </p>
                   <span className="project-progress-date">{formatStepDueDay(step.dueAt, today)}</span>
                 </div>
-                {planned.length > 0 && (
+                <SubtaskDropdown count={planned.length} noun="session">
                   <ul className="project-planned">
                     {planned.map((session) => (
                       <li key={session.id}>{plannedBlockLine(step.title, session, today)}</li>
                     ))}
                   </ul>
-                )}
+                </SubtaskDropdown>
               </div>
             </li>
           );

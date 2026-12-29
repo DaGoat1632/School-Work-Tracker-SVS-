@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { ProjectStepsPanel } from "@/components/ProjectStepsPanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
+import { SubtaskDropdown } from "@/components/SubtaskDropdown";
 import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { isExamType } from "@/lib/freeWindows";
 import { isPlanStale } from "@/lib/planVersion";
@@ -58,12 +59,14 @@ export default function TaskDetailPage() {
 
       {task.steps && task.steps.length > 0 && (
         <section className="card p-5">
-          <ProjectStepsPanel
-            steps={task.steps}
-            taskId={task.id}
-            sessions={sessions}
-            onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
-          />
+          <SubtaskDropdown count={task.steps.length} noun="step">
+            <ProjectStepsPanel
+              steps={task.steps}
+              taskId={task.id}
+              sessions={sessions}
+              onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
+            />
+          </SubtaskDropdown>
         </section>
       )}
 
@@ -91,26 +94,27 @@ export default function TaskDetailPage() {
 
       {sessions.length > 0 && (
         <section className="card p-5">
-          <h2 className="text-lg">Sessions</h2>
-          <ul className="mt-3 space-y-3">
-            {sessions.map((session) => (
-              <li key={session.id} className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  className="round-check"
-                  checked={session.completed}
-                  onChange={() => clickSessionDone(session.id)}
-                  aria-label={`Mark ${session.focus} done`}
-                />
-                <div>
-                  <p className="text-sm">
-                    {session.day} {session.startTime} – {session.endTime}
-                  </p>
-                  <p className="text-xs text-[var(--ink-soft)]">{session.focus}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <SubtaskDropdown count={sessions.length} noun="session" label="Sessions">
+            <ul className="mt-3 space-y-3">
+              {sessions.map((session) => (
+                <li key={session.id} className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    className="round-check"
+                    checked={session.completed}
+                    onChange={() => clickSessionDone(session.id)}
+                    aria-label={`Mark ${session.focus} done`}
+                  />
+                  <div>
+                    <p className="text-sm">
+                      {session.day} {session.startTime} – {session.endTime}
+                    </p>
+                    <p className="text-xs text-[var(--ink-soft)]">{session.focus}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </SubtaskDropdown>
         </section>
       )}
 
