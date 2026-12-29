@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { HomeworkSessionList } from "@/components/HomeworkSessionList";
 import { MoveDuePanel } from "@/components/MoveDuePanel";
 import { ProjectStepsEditor } from "@/components/ProjectStepsEditor";
 import { ProjectStepsPanel } from "@/components/ProjectStepsPanel";
 import { StudyPlanModal } from "@/components/StudyPlanModal";
-import { SubtaskDropdown } from "@/components/SubtaskDropdown";
 import { TypeIcon } from "@/components/TypeIcon";
 import {
   canSaveDueAt,
@@ -19,7 +19,7 @@ import {
 import { isPlanStale } from "@/lib/planVersion";
 import { completedMinutes, remainingMinutes } from "@/lib/studySessions";
 import { homeworkBadge } from "@/lib/overview";
-import { explainUnscheduled, plannedBlockLine, visibleStudySessions } from "@/lib/plannedWork";
+import { explainUnscheduled, visibleStudySessions } from "@/lib/plannedWork";
 import {
   alignStepMinutes,
   clampStepsBeforeDue,
@@ -357,13 +357,7 @@ function TaskCard({
                 onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
               />
             ) : (
-              <SubtaskDropdown count={planned.length} noun="session">
-                <ul className="project-planned task-planned">
-                  {planned.map((session) => (
-                    <li key={session.id}>{plannedBlockLine(task.title, session, now)}</li>
-                  ))}
-                </ul>
-              </SubtaskDropdown>
+              <HomeworkSessionList task={task} sessions={planned} now={now} />
             ))}
         </div>
         <div className="hw-actions">

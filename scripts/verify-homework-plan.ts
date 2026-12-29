@@ -5,7 +5,7 @@ import { applyProjectStepPlan, suggestProjectSteps } from "../lib/projectSteps";
 import { repairSavedStudyPlan } from "../lib/repairStudyPlan";
 import { buildDaySchedule } from "../lib/schedule";
 import { buildSchedule } from "../lib/scheduler";
-import { plannedMinutes, unscheduledMinutes } from "../lib/studySessions";
+import { plannedMinutes, sessionProgress, unscheduledMinutes } from "../lib/studySessions";
 import { addDays, combineDateAndTime, startOfDay, toISODate } from "../lib/time";
 import { DEFAULT_PREFERENCES } from "../lib/types";
 import type { AppState, StudySession, Task } from "../lib/types";
@@ -194,6 +194,24 @@ assert(
   "planned line keeps due date separate and names the block",
   line === "Research · 17 min · Today, Mon Dec 28, 6:30-6:47 PM",
 );
+
+const quiz = baseTask({
+  id: "chem-quiz",
+  title: "Chemistry quiz prep",
+  dueAt: combineDateAndTime(addDays(monday, 7), "23:59").toISOString(),
+  estimatedMinutes: 90,
+});
+const quizSessions = [
+  session({ id: "q1", taskId: "chem-quiz", dateKey: toISODate(monday), startMin: 19 * 60, endMin: 19 * 60 + 45 }),
+  session({ id: "q2", taskId: "chem-quiz", dateKey: toISODate(addDays(monday, 1)), startMin: 19 * 60, endMin: 19 * 60 + 45 }),
+  session({ id: "q3", taskId: "chem-quiz", dateKey: toISODate(addDays(monday, 2)), startMin: 9 * 60, endMin: 9 * 60 + 30 }),
+];
+const quizStart = sessionProgress(quiz, quizSessions);
+assert("quiz progress starts at 0 of 3 sessions", quizStart.doneCount === 0 && quizStart.totalCount === 3 && quizStart.percent === 0);
+assert("quiz time left is 90 minutes", quizStart.remainingMinutes === 90);
+const quizDone = sessionProgress(quiz, quizSessions.map((item) => (item.id === "q1" ? { ...item, completed: true } : item)));
+assert("quiz progress counts a finished sitting", quizDone.doneCount === 1 && quizDone.percent > 0);
+assert("quiz remaining drops after a sitting", quizDone.remainingMinutes === 45);
 
 const week = buildDaySchedule(toISODate(monday), kept);
 const researchRow = week.rows.find((row) => row.sessionId === "machine-started");
