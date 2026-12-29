@@ -8,7 +8,13 @@ import {
 import { hoursLeftLabel, scheduleTypeLine } from "../lib/format";
 import { dropInvalidStudySessions, hoursNeededLabel, isPastDue } from "../lib/due";
 import { getActiveNav } from "../lib/nav";
-import { assertPlanBeforeDue, buildLocalStudyPlan, windowsForTask } from "../lib/placeStudyPlan";
+import {
+  assertPlanBeforeDue,
+  buildLocalStudyPlan,
+  explainNoFreeTime,
+  windowsForTask,
+} from "../lib/placeStudyPlan";
+import { replanLaterDueStudy, restoreOpenSessionsOrWarn } from "../lib/replanStudy";
 import { planHoursForTask } from "../lib/requestStudyPlan";
 import {
   eventsOnDay,
@@ -291,6 +297,14 @@ function studyCompleted(state: AppState, day: Date) {
 assert(
   "home, week, and month all show the session done",
   studyCompleted(marked, tuesday).every(Boolean),
+);
+const markedHome = scheduleForHome(marked, tuesday);
+const markedRow = markedHome.rows.find((row) => row.sessionId === "sess-history");
+assert("completed study is a compact line", markedRow?.compactCompleted === true);
+assert("completed study does not hold a time block", markedRow?.start == null && markedRow?.end == null);
+assert(
+  "completed study frees its window",
+  markedHome.freeMinutes > scheduleForHome(fixture, tuesday).freeMinutes,
 );
 
 const persisted = JSON.parse(JSON.stringify(marked)) as AppState;
@@ -893,6 +907,247 @@ void (async () => {
     "restored blocks show on the week board",
     scheduleForWeekPanel(reopened, tuesday).rows.some((row) => row.sessionId === "sess-history"),
   );
+
+  const monday = startOfDay(new Date("2026-12-28T12:00:00"));
+  const chemNow = combineDateAndTime(monday, "17:18");
+  const schoolWeek = {
+    id: "school",
+    title: "School",
+    category: "school" as const,
+    startTime: "08:00",
+    endTime: "15:10",
+    daysOfWeek: [1, 2, 3, 4, 5],
+    travelMinutesBefore: 0,
+    travelMinutesAfter: 0,
+  };
+  const historyTask = task({
+    id: "history",
+    title: "History essay draft",
+    dueAt: combineDateAndTime(addDays(monday, 2), "23:59").toISOString(),
+  });
+  const chemTask = task({
+    id: "chem3",
+    title: "chem 3",
+    className: "Chemistry",
+    type: "homework",
+    dueAt: combineDateAndTime(monday, "20:41").toISOString(),
+    estimatedMinutes: 45,
+    remainingMinutes: 45,
+    difficulty: "medium",
+    priority: "medium",
+  });
+  const historyDoneSession = {
+    id: "sess-history",
+    taskId: "history",
+    userId: "local",
+    day: "Monday",
+    date: "Dec 28",
+    dateKey: toISODate(monday),
+    startTime: "7:00 PM",
+    endTime: "8:30 PM",
+    startMin: 19 * 60,
+    endMin: 20 * 60 + 30,
+    focus: "Draft the essay",
+    tip: "",
+    completed: true,
+    skipped: false,
+  };
+  const chemCase = state({
+    events: [schoolWeek],
+    tasks: [historyTask, chemTask],
+    studySessions: [historyDoneSession],
+  });
+  const chemWindows = windowsForTask({
+    task: chemTask,
+    events: chemCase.events,
+    studySessions: chemCase.studySessions,
+    tasks: chemCase.tasks,
+    now: chemNow,
+  });
+  const chemPlan = buildLocalStudyPlan(chemTask, chemWindows, chemNow);
+  const chemSitting = chemPlan.plan[0];
+  assert("chem 3 finds a window after History is done", chemPlan.plan.length > 0);
+  assert(
+    "chem 3 can sit in the freed 7:00–7:45 slot",
+    chemSitting?.startTime === "7:00 PM" && chemSitting?.endTime === "7:45 PM",
+    `${chemSitting?.startTime}-${chemSitting?.endTime} windows=${JSON.stringify(chemWindows)}`,
+  );
+  const chemPlaced = {
+    ...chemCase,
+    studySessions: [
+      historyDoneSession,
+      {
+        id: "sess-chem3",
+        taskId: "chem3",
+        userId: "local",
+        day: "Monday",
+        date: "Dec 28",
+        dateKey: toISODate(monday),
+        startTime: "7:00 PM",
+        endTime: "7:45 PM",
+        startMin: 19 * 60,
+        endMin: 19 * 60 + 45,
+        focus: "Chem 3",
+        tip: "",
+        completed: false,
+        skipped: false,
+      },
+    ],
+  };
+  const chemHome = scheduleForHome(chemPlaced, monday);
+  assert(
+    "History stays a compact Completed line",
+    chemHome.rows.some(
+      (row) =>
+        row.sessionId === "sess-history" &&
+        row.compactCompleted === true &&
+        row.start == null &&
+        /Completed/.test(row.title),
+    ),
+  );
+  assert(
+    "chem 3 holds 7:00–7:45",
+    chemHome.rows.some(
+      (row) => row.sessionId === "sess-chem3" && row.start === 19 * 60 && row.end === 19 * 60 + 45,
+    ),
+  );
+
+  const historyOpen = {
+    ...historyDoneSession,
+    completed: false,
+  };
+  const displaceStart = state({
+    events: [schoolWeek],
+    tasks: [historyTask, chemTask],
+    studySessions: [historyOpen],
+  });
+  const soonerWindows = windowsForTask({
+    task: chemTask,
+    events: displaceStart.events,
+    studySessions: displaceStart.studySessions,
+    tasks: displaceStart.tasks,
+    now: chemNow,
+  });
+  const soonerPlan = buildLocalStudyPlan(chemTask, soonerWindows, chemNow);
+  assert(
+    "sooner chem 3 can take 7:00 even if later History is still planned",
+    soonerPlan.plan[0]?.startTime === "7:00 PM",
+    soonerPlan.plan[0]?.startTime ?? "none",
+  );
+  const afterChem = {
+    ...displaceStart,
+    studySessions: [
+      historyOpen,
+      {
+        id: "sess-chem3",
+        taskId: "chem3",
+        userId: "local",
+        day: "Monday",
+        date: "Dec 28",
+        dateKey: toISODate(monday),
+        startTime: "7:00 PM",
+        endTime: "7:45 PM",
+        startMin: 19 * 60,
+        endMin: 19 * 60 + 45,
+        focus: "Chem 3",
+        tip: "",
+        completed: false,
+        skipped: false,
+      },
+    ],
+  };
+  const displaced = replanLaterDueStudy(afterChem, "chem3", chemNow);
+  const historyMoved = displaced.studySessions.find((session) => session.taskId === "history" && !session.completed);
+  assert(
+    "later History moves off chem 3's slot",
+    Boolean(historyMoved) &&
+      !(historyMoved!.dateKey === toISODate(monday) && historyMoved!.startMin < 19 * 60 + 45 && historyMoved!.endMin > 19 * 60),
+    JSON.stringify(historyMoved),
+  );
+
+  const restored = restoreOpenSessionsOrWarn(
+    {
+      ...chemPlaced,
+      studySessions: chemPlaced.studySessions.map((session) =>
+        session.id === "sess-history" ? { ...session, completed: false } : session,
+      ),
+    },
+    "history",
+    chemNow,
+  );
+  const historyRestored = restored.studySessions.find((session) => session.id === "sess-history");
+  assert(
+    "uncheck moves History when chem 3 took its slot",
+    Boolean(historyRestored) &&
+      !(
+        historyRestored!.dateKey === toISODate(monday) &&
+        historyRestored!.startMin < 19 * 60 + 45 &&
+        historyRestored!.endMin > 19 * 60
+      ),
+    JSON.stringify(historyRestored),
+  );
+
+  const tooLate = combineDateAndTime(monday, "20:50");
+  assert(
+    "never plans after the due time has passed",
+    windowsForTask({
+      task: chemTask,
+      events: [schoolWeek],
+      studySessions: [],
+      now: tooLate,
+    }).length === 0,
+  );
+  const afterEight = combineDateAndTime(monday, "20:00");
+  const lateWindows = windowsForTask({
+    task: chemTask,
+    events: [schoolWeek],
+    studySessions: [],
+    now: afterEight,
+  });
+  assert(
+    "never plans time that has already passed",
+    lateWindows.every((window) => window.startMin >= 20 * 60),
+    JSON.stringify(lateWindows),
+  );
+
+  const blockedByStudy = explainNoFreeTime({
+    task: chemTask,
+    events: [schoolWeek],
+    studySessions: [
+      {
+        ...historyOpen,
+        taskId: "other",
+        startMin: 17 * 60 + 20,
+        endMin: 20 * 60 + 41,
+        startTime: "5:20 PM",
+        endTime: "8:41 PM",
+      },
+    ],
+    tasks: [
+      chemTask,
+      { id: "other", dueAt: combineDateAndTime(monday, "20:30").toISOString() },
+    ],
+    now: chemNow,
+  });
+  assert("warning names other study", blockedByStudy.cause === "study", blockedByStudy.message);
+  const practice = {
+    id: "practice",
+    title: "Practice",
+    category: "sports" as const,
+    startTime: "17:30",
+    endTime: "21:00",
+    daysOfWeek: [1],
+    travelMinutesBefore: 0,
+    travelMinutesAfter: 0,
+  };
+  const blockedByActivity = explainNoFreeTime({
+    task: chemTask,
+    events: [schoolWeek, practice],
+    studySessions: [],
+    tasks: [chemTask],
+    now: chemNow,
+  });
+  assert("warning names activities", blockedByActivity.cause === "activity", blockedByActivity.message);
 
   if (failures.length) {
     console.error(failures.join("\n"));

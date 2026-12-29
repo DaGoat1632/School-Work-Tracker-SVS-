@@ -1,7 +1,7 @@
 import { stampPlanDates } from "./aiStudyPlan";
 import { isPastDue } from "./due";
 import type { FreeWindow } from "./freeWindows";
-import { ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
+import { ensurePlacedPlan, explainNoFreeTime, windowsForTask, type NoTimeReason } from "./placeStudyPlan";
 import { remainingMinutes } from "./studySessions";
 import type { AiStudyPlan, FixedEvent, StudySession, Task } from "./types";
 
@@ -13,6 +13,7 @@ export type StudyPlanResponse = {
   noWindows?: boolean;
   blocked?: "pastDue";
   onlyWindow?: FreeWindow;
+  cause?: NoTimeReason["cause"];
   message?: string;
   error?: string;
 };
@@ -21,6 +22,7 @@ export async function requestStudyPlan(input: {
   task: Task;
   events: FixedEvent[];
   studySessions: StudySession[];
+  tasks?: { id: string; dueAt: string }[];
 }): Promise<StudyPlanResponse> {
   if (isPastDue(input.task.dueAt)) {
     return { ok: true, blocked: "pastDue", windows: [] };
@@ -48,7 +50,10 @@ export async function requestStudyPlan(input: {
         startMin: session.startMin,
         endMin: session.endMin,
         completed: session.completed,
+        skipped: session.skipped,
+        parkedByComplete: session.parkedByComplete,
       })),
+      tasks: (input.tasks ?? []).map((task) => ({ id: task.id, dueAt: task.dueAt })),
       now: new Date().toISOString(),
       excludeTaskId: input.task.id,
     }),
@@ -64,6 +69,7 @@ export async function planHoursForTask(input: {
   task: Task;
   events: FixedEvent[];
   studySessions: StudySession[];
+  tasks?: { id: string; dueAt: string }[];
   now?: Date;
 }): Promise<{
   plan?: AiStudyPlan;
@@ -71,6 +77,7 @@ export async function planHoursForTask(input: {
   noWindows?: boolean;
   emergency?: boolean;
   blocked?: "pastDue";
+  reason?: NoTimeReason;
 }> {
   if (isPastDue(input.task.dueAt, input.now)) {
     return { blocked: "pastDue", windows: [] };
@@ -81,6 +88,7 @@ export async function planHoursForTask(input: {
     task: input.task,
     events: input.events,
     studySessions: input.studySessions,
+    tasks: input.tasks,
     now: input.now,
   });
   let remote: StudyPlanResponse;
@@ -91,14 +99,34 @@ export async function planHoursForTask(input: {
   }
   const planWindows = remote.windows?.length ? remote.windows : windows;
   if (planWindows.length === 0) {
-    return { noWindows: true, windows: [] };
+    return {
+      noWindows: true,
+      windows: [],
+      reason: explainNoFreeTime({
+        task: input.task,
+        events: input.events,
+        studySessions: input.studySessions,
+        tasks: input.tasks,
+        now: input.now,
+      }),
+    };
   }
   const stamped = remote.plan
     ? stampPlanDates(remote.plan, planWindows, input.task.dueAt)
     : undefined;
   const plan = ensurePlacedPlan(planTask, stamped, planWindows);
   if (!plan.plan.length) {
-    return { noWindows: true, windows: planWindows };
+    return {
+      noWindows: true,
+      windows: planWindows,
+      reason: explainNoFreeTime({
+        task: input.task,
+        events: input.events,
+        studySessions: input.studySessions,
+        tasks: input.tasks,
+        now: input.now,
+      }),
+    };
   }
   return {
     plan,

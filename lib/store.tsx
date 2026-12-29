@@ -11,7 +11,8 @@ import {
 } from "react";
 import { snapStudyClockMins, formatClock, toTimeInput } from "./format";
 import { planFromStudySessions, studySessionsFromPlan } from "./aiStudyPlan";
-import { ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
+import { ensurePlacedPlan } from "./placeStudyPlan";
+import { placedWindowsForTask, replanLaterDueStudy, restoreOpenSessionsOrWarn } from "./replanStudy";
 import { buildSchedule } from "./scheduler";
 import { createSeedState } from "./seed";
 import {
@@ -29,9 +30,8 @@ import {
   toggleSessionCompleted as toggleSessionCompletedState,
 } from "./studySessions";
 import { dropInvalidStudySessions, isDueDateTimePast, isPastDue, omitBlockedDueAt } from "./due";
-import { findConflicts } from "./planning";
 import { isPlanStale, migrateStaleUnscheduledPlans, stampPlanVersion } from "./planVersion";
-import { addDays, startOfDay, uid } from "./time";
+import { uid } from "./time";
 import { allowGrokVoice } from "./grokVoice";
 import { clampVoiceRate } from "./speech";
 import { DEFAULT_PREFERENCES } from "./types";
@@ -163,12 +163,8 @@ function runPlan(state: AppState): AppState {
 }
 
 function placedPlanForTask(state: AppState, task: Task, plan: AiStudyPlan) {
-  const windows = windowsForTask({
-    task,
-    events: state.events,
-    studySessions: state.studySessions,
-    now: new Date(),
-  });
+  const now = new Date();
+  const windows = placedWindowsForTask(state, task, now);
   const left = remainingMinutes(task, state.studySessions ?? []);
   return ensurePlacedPlan({ ...task, remainingMinutes: left }, plan, windows);
 }
@@ -240,12 +236,7 @@ function restoreSessionsAfterUncomplete(state: AppState, taskId: string): AppSta
     return fitSavedStudyPlans(state);
   }
   if (mine.length === 0) return state;
-  const now = new Date();
-  const ids = new Set(mine.map((session) => session.id));
-  const clash = findConflicts(state, addDays(startOfDay(now), -1), addDays(startOfDay(now), 21)).some(
-    (hit) => ids.has(hit.left.id) || ids.has(hit.right.id),
-  );
-  return clash ? fitSavedStudyPlans(state) : state;
+  return restoreOpenSessionsOrWarn(state, taskId);
 }
 
 function withSchoolHours(state: AppState): AppState {
@@ -486,7 +477,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : [];
           const studySessions = keepCompletedReplaceOpen(current.studySessions, taskId, generated);
           const mine = studySessions.filter((session) => session.taskId === taskId);
-          return {
+          const next = {
             ...current,
             tasks: current.tasks.map((item) =>
               item.id === taskId
@@ -500,6 +491,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ),
             studySessions,
           };
+          return replanLaterDueStudy(next, taskId);
         });
       },
       addPlanToSchedule: (taskId) => {
@@ -510,7 +502,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const generated = studySessionsFromPlan(taskId, placed, [], task.dueAt);
           const studySessions = keepCompletedReplaceOpen(current.studySessions, taskId, generated);
           const mine = studySessions.filter((session) => session.taskId === taskId);
-          return {
+          const next = {
             ...current,
             tasks: current.tasks.map((item) =>
               item.id === taskId
@@ -523,6 +515,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ),
             studySessions,
           };
+          return replanLaterDueStudy(next, taskId);
         });
       },
       updateStudySession: (id, patch) => {
@@ -530,7 +523,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const session = current.studySessions.find((item) => item.id === id);
           if (!session) return current;
           if (typeof patch.completed === "boolean" && patch.completed !== session.completed) {
-            return toggleSessionCompletedState(current, id);
+            const next = toggleSessionCompletedState(current, id);
+            if (session.completed && !patch.completed) {
+              return restoreSessionsAfterUncomplete(dropInvalidStudySessions(next), session.taskId);
+            }
+            return next;
           }
           return {
             ...current,
@@ -541,17 +538,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       toggleSessionCompleted: (sessionId) => {
-        setState((current) => toggleSessionCompletedState(current, sessionId));
+        setState((current) => {
+          const session = current.studySessions.find((item) => item.id === sessionId);
+          const next = toggleSessionCompletedState(current, sessionId);
+          if (session?.completed) {
+            return restoreSessionsAfterUncomplete(dropInvalidStudySessions(next), session.taskId);
+          }
+          return next;
+        });
       },
       clickSessionDone: (sessionId) => {
         setState((current) => {
           const session = current.studySessions.find((item) => item.id === sessionId);
           const taskId = session?.taskId;
-          const wasComplete = Boolean(
+          const undoing = Boolean(session?.completed) || Boolean(
             taskId && current.tasks.find((item) => item.id === taskId)?.completed,
           );
           const next = clickSessionDoneState(current, sessionId);
-          if (!wasComplete || !taskId) return next;
+          if (!undoing || !taskId) return next;
           return runPlan(
             restoreSessionsAfterUncomplete(dropInvalidStudySessions(next), taskId),
           );

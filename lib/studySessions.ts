@@ -10,6 +10,23 @@ export function sessionIsScheduled(
   return !session.skipped && !session.parkedByComplete;
 }
 
+export function sessionHoldsTime(
+  session: Pick<StudySession, "skipped" | "completed"> & { parkedByComplete?: boolean },
+): boolean {
+  return sessionIsScheduled(session) && !session.completed;
+}
+
+export function sessionBlocksOtherTask(
+  session: Pick<StudySession, "taskId" | "skipped" | "completed"> & { parkedByComplete?: boolean },
+  forTask: { id: string; dueAt: string },
+  tasks: { id: string; dueAt: string }[] = [],
+): boolean {
+  if (!sessionHoldsTime(session) || session.taskId === forTask.id) return false;
+  const other = tasks.find((task) => task.id === session.taskId);
+  if (!other?.dueAt) return true;
+  return new Date(other.dueAt).getTime() <= new Date(forTask.dueAt).getTime();
+}
+
 export function completedMinutes(
   taskId: string,
   sessions: Pick<StudySession, "taskId" | "completed" | "skipped" | "startMin" | "endMin">[],

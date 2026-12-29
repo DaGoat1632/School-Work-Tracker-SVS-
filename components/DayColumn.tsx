@@ -69,19 +69,23 @@ export function ScheduleEventCard({
       ) : row.travelHint ? (
         <p className="day-travel-hint">{row.travelHint}</p>
       ) : null}
-      <div className={`day-card ${toneClass(row)} ${done ? "done" : ""} ${conflict ? "conflict" : ""}`}>
+      <div
+        className={`day-card ${toneClass(row)} ${done ? "done" : ""} ${conflict ? "conflict" : ""} ${row.compactCompleted ? "completed-line" : ""}`}
+      >
         <div className="day-card-inner">
           <TypeIcon
             kind={conflict ? "conflict" : visual.kind}
             icon={glyphIcon(conflict ? "alert-triangle" : visual.glyph)}
           />
           <div className="day-card-body">
-            {row.kind === "study" && (task?.type === "test" || task?.type === "quiz") && (
+            {row.kind === "study" && (task?.type === "test" || task?.type === "quiz") && !row.compactCompleted && (
               <p className="day-card-badge">{task.type === "quiz" ? "Quiz" : "Test"}</p>
             )}
-            <p className="day-card-title">{title}</p>
-            {time ? <p className="day-card-time">{time}</p> : null}
-            <p className="day-card-meta">{scheduleTypeLine(typeLabel, minutes, Boolean(time), conflict)}</p>
+            <p className="day-card-title">{row.compactCompleted ? `Completed · ${title.replace(/^Completed · /, "")}` : title}</p>
+            {time && !row.compactCompleted ? <p className="day-card-time">{time}</p> : null}
+            {!row.compactCompleted && (
+              <p className="day-card-meta">{scheduleTypeLine(typeLabel, minutes, Boolean(time), conflict)}</p>
+            )}
             {row.kind === "study" && row.sessionId && (
               <button
                 type="button"
