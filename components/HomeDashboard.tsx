@@ -6,13 +6,14 @@ import { ScheduleEventCard } from "@/components/DayColumn";
 import { TypeIcon } from "@/components/TypeIcon";
 import {
   FREE_TODAY_HEADING,
-  homeConflicts,
   homeLoad,
   studyStreak,
   tonightWindow,
   upcomingDeadlineRows,
   weekTaskStats,
 } from "@/lib/overview";
+import { OverflowFix } from "@/components/OverflowFix";
+import { overflowList } from "@/lib/overflow";
 import { listDayOverlaps, scheduleForHome } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
 import { toISODate } from "@/lib/time";
@@ -30,7 +31,10 @@ export function HomeDashboard() {
   const conflictIds = new Set(
     listDayOverlaps(toISODate(now), state).flatMap((hit) => [hit.leftId, hit.rightId]),
   );
-  const conflicts = homeConflicts(state, now);
+  const overflows = overflowList(state, now);
+  const otherWarnings = state.warnings.filter(
+    (warning) => !overflows.some((item) => item.taskId === warning.taskId),
+  );
   const urgentCount = deadlines.filter((row) => row.badge === "Urgent").length;
 
   return (
@@ -77,14 +81,20 @@ export function HomeDashboard() {
         </article>
       </section>
 
-      {(conflicts.length > 0 || state.warnings.length > 0) && (
+      {(overflows.length > 0 || otherWarnings.length > 0) && (
         <section className="space-y-2">
-          {conflicts.map((item) => (
-            <div key={item.id} className="home-warn">
-              ⚠ {item.text}
-            </div>
-          ))}
-          {state.warnings.map((warning, index) => (
+          {overflows.map((item) => {
+            const task = state.tasks.find((row) => row.id === item.taskId);
+            if (!task) {
+              return (
+                <div key={item.taskId} className="home-warn">
+                  ⚠ {item.message}
+                </div>
+              );
+            }
+            return <OverflowFix key={item.taskId} task={task} message={item.message} />;
+          })}
+          {otherWarnings.map((warning, index) => (
             <div key={`${warning.taskId ?? "warn"}-${index}`} className="home-warn">
               ⚠ {warning.message}
             </div>

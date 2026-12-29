@@ -1,9 +1,21 @@
 import { sessionHoldsTime, sessionMinutes } from "./studySessions";
-import { isWeekend, parseISODate } from "./time";
+import { isWeekend, parseISODate, toISODate } from "./time";
 import type { Preferences, StudySession } from "./types";
 
-export function dayWorkCap(prefs: Preferences, day: Date): number {
-  return isWeekend(day) ? prefs.maxWeekendMinutes : prefs.maxWeeknightMinutes;
+export function extraMinutesOnDay(
+  extraByDate: Record<string, number> | undefined,
+  dateKey: string,
+): number {
+  return Math.max(0, extraByDate?.[dateKey] ?? 0);
+}
+
+export function dayWorkCap(
+  prefs: Preferences,
+  day: Date,
+  extraByDate?: Record<string, number>,
+): number {
+  const base = isWeekend(day) ? prefs.maxWeekendMinutes : prefs.maxWeeknightMinutes;
+  return base + extraMinutesOnDay(extraByDate, toISODate(day));
 }
 
 export function holdingMinutesOnDay(
@@ -31,10 +43,11 @@ export function remainingDayBudget(
   prefs: Preferences,
   sessions: Parameters<typeof holdingMinutesOnDay>[0],
   dateKey: string,
+  extraByDate?: Record<string, number>,
 ): number {
   const day = parseISODate(dateKey);
   if (!day) return 0;
-  return Math.max(0, dayWorkCap(prefs, day) - holdingMinutesOnDay(sessions, dateKey));
+  return Math.max(0, dayWorkCap(prefs, day, extraByDate) - holdingMinutesOnDay(sessions, dateKey));
 }
 
 export function capWindowsToDayBudget<T extends { dateKey: string; startMin: number; endMin: number }>(
@@ -48,7 +61,10 @@ export function capWindowsToDayBudget<T extends { dateKey: string; startMin: num
     const day = parseISODate(window.dateKey);
     if (!day) continue;
     if (!remaining.has(window.dateKey)) {
-      remaining.set(window.dateKey, Math.max(0, dayWorkCap(prefs, day) - holdingMinutesOnDay(sessions, window.dateKey)));
+      remaining.set(
+        window.dateKey,
+        Math.max(0, dayWorkCap(prefs, day) - holdingMinutesOnDay(sessions, window.dateKey)),
+      );
     }
     const room = remaining.get(window.dateKey) ?? 0;
     if (room < 15) continue;

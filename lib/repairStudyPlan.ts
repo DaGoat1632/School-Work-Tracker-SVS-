@@ -4,7 +4,7 @@ import { formatClock, toTimeInput } from "./format";
 import { getFreeWindows } from "./freeWindows";
 import { occupanciesForEventsOnDay } from "./planning";
 import { sessionHoldsTime, sessionMinutes, unscheduledMinutes } from "./studySessions";
-import { parseISODate, uid } from "./time";
+import { minutesFromMidnight, parseISODate, uid } from "./time";
 import type { AppState, FixedEvent, StudySession, Task } from "./types";
 
 function rangesOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
@@ -130,12 +130,22 @@ function fillUnscheduled(state: AppState, sessions: StudySession[], now: Date): 
         if (aExtra !== bExtra) return aExtra - bExtra;
         return a.dateKey.localeCompare(b.dateKey) || a.startMin - b.startMin;
       });
-      const window = windows.find((item) => item.endMin - item.startMin >= 15);
+      const noWork = minutesFromMidnight(state.preferences.noWorkAfter);
+      const window = windows.find((item) => {
+        const end = Math.min(item.endMin, noWork);
+        if (end - item.startMin < 15) return false;
+        const take = Math.min(
+          left,
+          end - item.startMin,
+          remainingDayBudget(state.preferences, holding, item.dateKey, state.extraStudyMinutesByDate),
+        );
+        return take >= 15;
+      });
       if (!window) break;
       const take = Math.min(
         left,
-        window.endMin - window.startMin,
-        remainingDayBudget(state.preferences, holding, window.dateKey),
+        Math.min(window.endMin, noWork) - window.startMin,
+        remainingDayBudget(state.preferences, holding, window.dateKey, state.extraStudyMinutesByDate),
       );
       if (take < 15) break;
       const placed = sessionFromGap(task, window.dateKey, window.day, window.date, window.startMin, take);

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { DayColumnsView } from "@/components/DayColumnsView";
+import { OverflowFix } from "@/components/OverflowFix";
+import { overflowList } from "@/lib/overflow";
 import type { DayColumn } from "@/lib/plan";
 import { useStore } from "@/lib/store";
 
@@ -19,6 +21,7 @@ export function SchedulePage({
   layout?: "week" | "stack" | "month";
 }) {
   const { state, generatePlan } = useStore();
+  const overflows = overflowList(state);
 
   return (
     <main className="space-y-5">
@@ -63,14 +66,13 @@ export function SchedulePage({
         </section>
       )}
 
-      {state.warnings.length > 0 && (
+      {overflows.length > 0 && (
         <section className="space-y-2">
-          {state.warnings.slice(0, 3).map((warning, index) => (
-            <div key={`${warning.taskId}-${index}`} className="warn-card">
-              <strong>⚠ {warning.message.split(".")[0]}</strong>
-              <p className="mt-1 text-sm text-[var(--ink-soft)]">{warning.message}</p>
-            </div>
-          ))}
+          {overflows.map((item) => {
+            const task = state.tasks.find((row) => row.id === item.taskId);
+            if (!task) return null;
+            return <OverflowFix key={item.taskId} task={task} message={item.message} />;
+          })}
         </section>
       )}
 

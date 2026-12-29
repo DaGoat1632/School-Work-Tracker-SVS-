@@ -42,6 +42,7 @@ import { isPlanStale, migrateStaleUnscheduledPlans, stampPlanVersion } from "./p
 import { uid } from "./time";
 import { allowGrokVoice } from "./grokVoice";
 import { clampVoiceRate } from "./speech";
+import { applyExtraStudy, applyOverflowRemind, withCanonicalWarnings } from "./overflow";
 import { DEFAULT_PREFERENCES } from "./types";
 import type {
   AiStudyPlan,
@@ -66,6 +67,7 @@ const EMPTY_STATE: AppState = {
   dismissedCompletePromptIds: [],
   completePromptTaskId: null,
   sessionDonePromptId: null,
+  extraStudyMinutesByDate: {},
 };
 
 const STORAGE_KEY = "stride-student-planner-v2";
@@ -147,6 +149,8 @@ type StoreValue = {
   confirmTaskComplete: (taskId: string) => void;
   dismissCompletePrompt: (taskId: string) => void;
   requestCompleteConfirm: (taskId: string) => void;
+  allowExtraStudy: (taskId: string) => void;
+  remindOverflowRest: (taskId: string) => void;
   removedUndoTitle: string | null;
   undoRemove: () => void;
 };
@@ -167,15 +171,19 @@ function runPlan(state: AppState, now = new Date()): AppState {
     preferences: repaired.preferences,
     keptBlocks: repaired.blocks,
     studySessions: repaired.studySessions,
+    extraStudyMinutesByDate: repaired.extraStudyMinutesByDate,
     now,
   });
-  return {
-    ...repaired,
-    blocks,
-    warnings,
-    planReady: true,
-    lastPlannedAt: now.toISOString(),
-  };
+  return withCanonicalWarnings(
+    {
+      ...repaired,
+      blocks,
+      warnings,
+      planReady: true,
+      lastPlannedAt: now.toISOString(),
+    },
+    now,
+  );
 }
 
 function placedPlanForTask(state: AppState, task: Task, plan: AiStudyPlan) {
@@ -293,6 +301,7 @@ function loadState(): AppState {
       dismissedCompletePromptIds: parsed.dismissedCompletePromptIds ?? [],
       completePromptTaskId: parsed.completePromptTaskId ?? null,
       sessionDonePromptId: null,
+      extraStudyMinutesByDate: parsed.extraStudyMinutesByDate ?? {},
       studySessions: (parsed.studySessions ?? []).map((session) => ({
         ...session,
         userId: session.userId || "local",
@@ -303,6 +312,7 @@ function loadState(): AppState {
       })),
       tasks: (parsed.tasks ?? seed.tasks).map((task) => ({
         ...task,
+        overflowRemind: Boolean(task.overflowRemind),
         steps: task.steps ?? [],
         priority:
           task.priority ??
@@ -418,6 +428,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               !("completed" in patch),
           );
           const replan = dueChanged || hoursChanged || remainingChanged;
+          const clearOverflow = replan;
           const editingProjectSteps =
             Array.isArray(patch.steps) &&
             (patch.steps.length > 0 || Boolean(previous?.steps?.length));
@@ -440,6 +451,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   ...(replan
                     ? { aiPlan: null, planAddedToSchedule: false, planGeneratedAt: null }
                     : {}),
+                  ...(clearOverflow ? { overflowRemind: false } : {}),
                 }
               : task,
           );
@@ -517,7 +529,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ),
             studySessions,
           };
-          return replanLaterDueStudy(next, taskId);
+          return runPlan(replanLaterDueStudy(next, taskId));
         });
       },
       addPlanToSchedule: (taskId) => {
@@ -541,8 +553,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ),
             studySessions,
           };
-          return replanLaterDueStudy(next, taskId);
+          return runPlan(replanLaterDueStudy(next, taskId));
         });
+      },
+      allowExtraStudy: (taskId) => {
+        setState((current) => runPlan(applyExtraStudy(current, taskId)));
+      },
+      remindOverflowRest: (taskId) => {
+        setState((current) => runPlan(applyOverflowRemind(current, taskId)));
       },
       updateStudySession: (id, patch) => {
         setState((current) => {

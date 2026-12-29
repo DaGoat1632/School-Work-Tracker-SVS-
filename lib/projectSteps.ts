@@ -1,6 +1,7 @@
 import { studySessionsFromPlan } from "./aiStudyPlan";
 import { formatClock, toTimeInput } from "./format";
 import { sessionHasStarted } from "./due";
+import { doesntFitMessage } from "./overflow";
 import { committedStepMinutes, keepStartedProjectSessions } from "./plannedWork";
 import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
 import { sessionHoldsTime, sessionMinutes } from "./studySessions";
@@ -257,6 +258,7 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
       now,
       includeOwnSessions: true,
       preferences: state.preferences,
+      extraStudyMinutesByDate: state.extraStudyMinutesByDate,
     });
     const planTask = {
       ...task,
@@ -295,6 +297,7 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
         now,
         includeOwnSessions: true,
         preferences: state.preferences,
+        extraStudyMinutesByDate: state.extraStudyMinutesByDate,
       });
       const window = open.find((item) => item.endMin - item.startMin >= 15);
       if (!window) break;
@@ -330,11 +333,11 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
   const warnings: Warning[] = (state.warnings ?? []).filter(
     (warning) => !(warning.taskId === taskId && /minutes are missing/i.test(warning.message)),
   );
-  if (missing >= 15) {
+  if (missing >= 15 && !task.overflowRemind) {
     warnings.push({
       type: "overload",
       taskId,
-      message: `${task.title} steps cannot all fit. ${missing} minutes are missing.`,
+      message: doesntFitMessage(missing, task.dueAt),
     });
   }
 

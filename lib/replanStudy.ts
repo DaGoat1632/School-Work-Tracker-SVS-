@@ -60,6 +60,8 @@ export function replanLaterDueStudy(state: AppState, soonerId: string, now = new
       studySessions: sessions,
       tasks,
       now,
+      preferences: state.preferences,
+      extraStudyMinutesByDate: state.extraStudyMinutesByDate,
     });
     const planTask = { ...task, remainingMinutes: left, estimatedMinutes: left };
     const placed = ensurePlacedPlan(planTask, buildLocalStudyPlan(planTask, windows, now), windows);
@@ -114,6 +116,8 @@ export function restoreOpenSessionsOrWarn(state: AppState, taskId: string, now =
       studySessions: holding,
       tasks: state.tasks,
       now,
+      preferences: state.preferences,
+      extraStudyMinutesByDate: state.extraStudyMinutesByDate,
     });
     const need = Math.max(15, session.endMin - session.startMin);
     const window =
@@ -144,5 +148,7 @@ export function placedWindowsForTask(state: AppState, task: Task, now = new Date
     studySessions: state.studySessions,
     tasks: state.tasks,
     now,
+    preferences: state.preferences,
+    extraStudyMinutesByDate: state.extraStudyMinutesByDate,
   });
 }

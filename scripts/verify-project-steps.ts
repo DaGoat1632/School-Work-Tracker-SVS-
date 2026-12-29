@@ -200,7 +200,7 @@ const tight = applyProjectStepPlan(
 );
 assert(
   "warns with missing minutes when steps cannot all fit",
-  tight.warnings.some((warning) => /minutes are missing/i.test(warning.message)),
+  tight.warnings.some((warning) => /doesn't fit before/i.test(warning.message)),
 );
 
 const extraStep = { id: "cite", title: "Cite sources", dueAt: due, estimatedMinutes: 45, completed: false };

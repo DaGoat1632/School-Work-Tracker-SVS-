@@ -174,6 +174,8 @@ export function TaskForm() {
         events: state.events,
         studySessions: state.studySessions,
         tasks: [...state.tasks, task],
+        preferences: state.preferences,
+        extraStudyMinutesByDate: state.extraStudyMinutesByDate,
       });
       if (result.noWindows || !result.plan?.plan.length) {
         setAfterSave({ kind: "noTime", task, reason: result.reason });

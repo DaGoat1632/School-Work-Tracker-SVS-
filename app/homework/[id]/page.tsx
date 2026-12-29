@@ -10,7 +10,8 @@ import { planFromStudySessions } from "@/lib/aiStudyPlan";
 import { isExamType } from "@/lib/freeWindows";
 import { isPlanStale } from "@/lib/planVersion";
 import { planHoursForTask } from "@/lib/requestStudyPlan";
-import { visibleStudySessions } from "@/lib/plannedWork";
+import { OverflowFix } from "@/components/OverflowFix";
+import { explainUnscheduled, visibleStudySessions } from "@/lib/plannedWork";
 import { useStore } from "@/lib/store";
 import { formatDue } from "@/lib/time";
 
@@ -32,6 +33,7 @@ export default function TaskDetailPage() {
 
   const viewPlan = planFromStudySessions(task, sessions) ?? task.aiPlan;
   const stale = isPlanStale(task.aiPlan);
+  const overflow = explainUnscheduled(task, state);
 
   async function regenerate() {
     if (!task) return;
@@ -42,6 +44,8 @@ export default function TaskDetailPage() {
         events: state.events,
         studySessions: state.studySessions,
         tasks: state.tasks,
+        preferences: state.preferences,
+        extraStudyMinutesByDate: state.extraStudyMinutesByDate,
       });
       if (result.blocked === "pastDue" || result.noWindows || !result.plan) return;
       saveAiPlan(task.id, result.plan);
@@ -68,6 +72,8 @@ export default function TaskDetailPage() {
           />
         </section>
       )}
+
+      {overflow && <OverflowFix task={task} message={overflow} />}
 
       {stale && (
         <div className="home-warn flex flex-wrap items-center justify-between gap-2">

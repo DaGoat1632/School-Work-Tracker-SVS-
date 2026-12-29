@@ -10,6 +10,7 @@ import {
   tonightWindow,
   weekDays,
 } from "./overview";
+import { overflowForTask } from "./overflow";
 import { detectAllTimeConflicts } from "./planning";
 import { remainingMinutes } from "./studySessions";
 import { scheduleForHome } from "./schedule";
@@ -474,7 +475,9 @@ function startOffer(state: AppState, now: Date): string {
 }
 
 function friendlyTaskDue(task: Task, state: AppState, now: Date): string {
-  return `You've got ${friendlyTaskName(task.title)} due ${speakDueFriendly(task.dueAt, now)}.${startOffer(state, now)}`;
+  const overflow = overflowForTask(task, state, now);
+  const fit = overflow ? ` ${overflow.message}.` : "";
+  return `You've got ${friendlyTaskName(task.title)} due ${speakDueFriendly(task.dueAt, now)}.${fit}${startOffer(state, now)}`;
 }
 
 function friendlyUpcomingLine(tasks: Task[], now: Date, state: AppState): string {

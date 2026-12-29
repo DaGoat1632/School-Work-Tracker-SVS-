@@ -7,8 +7,12 @@ import type {
   Task,
   Warning,
 } from "./types";
-import { explainUnscheduled } from "./plannedWork";
+import { doesntFitMessage, overflowForTask } from "./overflow";
 import { remainingMinutes, sessionHoldsTime, sessionMinutes, unscheduledMinutes } from "./studySessions";
+
+function doesntFitFallback(task: Task, leftover: number): string {
+  return doesntFitMessage(leftover, task.dueAt);
+}
 import { recommendWindow } from "./planning";
 import { eventBusySpan, eventsOnDaySorted } from "./travel";
 import {
@@ -118,11 +122,14 @@ function emptyPlannerState(prefs: Preferences, events: FixedEvent[]): AppState {
     dismissedCompletePromptIds: [],
     completePromptTaskId: null,
     sessionDonePromptId: null,
+    extraStudyMinutesByDate: {},
   };
 }
 
-function dailyCap(prefs: Preferences, day: Date): number {
-  return isWeekend(day) ? prefs.maxWeekendMinutes : prefs.maxWeeknightMinutes;
+function dailyCap(prefs: Preferences, day: Date, extraByDate?: Record<string, number>): number {
+  const key = toISODate(day);
+  const extra = Math.max(0, extraByDate?.[key] ?? 0);
+  return (isWeekend(day) ? prefs.maxWeekendMinutes : prefs.maxWeeknightMinutes) + extra;
 }
 
 function takeFromSlot(
@@ -145,16 +152,21 @@ export function buildSchedule(input: {
   preferences: Preferences;
   keptBlocks?: ScheduledBlock[];
   studySessions?: StudySession[];
+  extraStudyMinutesByDate?: Record<string, number>;
   now?: Date;
 }): { blocks: ScheduledBlock[]; warnings: Warning[] } {
   const now = input.now ?? new Date();
   const today = startOfDay(now);
   const prefs = input.preferences;
+  const extras = input.extraStudyMinutesByDate;
   const sessions = input.studySessions ?? [];
   const kept = (input.keptBlocks ?? []).filter(
     (block) => block.status === "done" || block.status === "partial",
   );
-  const plannerState = emptyPlannerState(prefs, input.events);
+  const plannerState = {
+    ...emptyPlannerState(prefs, input.events),
+    extraStudyMinutesByDate: extras ?? {},
+  };
 
   const openTasks = input.tasks
     .filter((task) => !task.completed && remainingMinutes(task, sessions) > 0)
@@ -217,7 +229,7 @@ export function buildSchedule(input: {
     const slots = slotsByDay.get(key);
     if (!slots || slots.length === 0) return false;
     const used = usedByDay.get(key) ?? 0;
-    const leftoverCap = Math.min(dailyCap(prefs, day) - used, taskDayCap - minutesOnDay(task.id, key));
+    const leftoverCap = Math.min(dailyCap(prefs, day, extras) - used, taskDayCap - minutesOnDay(task.id, key));
     if (leftoverCap < MIN_BLOCK) return false;
 
     const take = Math.min(minutes, leftoverCap);
@@ -271,7 +283,7 @@ export function buildSchedule(input: {
       task.type === "test" ||
       task.type === "quiz" ||
       remainingMinutes(task, sessions) >= 90;
-    const taskDayCap = large ? 120 : dailyCap(prefs, addDays(today, 0));
+    const taskDayCap = large ? 120 : dailyCap(prefs, addDays(today, 0), extras);
     const sessionLen = task.type === "test" || task.type === "quiz" ? 45 : 60;
     const spreadEnd =
       large && lastDayIndex >= 2 ? Math.max(0, lastDayIndex - 1) : lastDayIndex;
@@ -317,19 +329,19 @@ export function buildSchedule(input: {
         taskId: task.id,
         message: `${task.title} is past due with ${leftover} minutes still open.`,
       });
-    } else if (leftover >= MIN_BLOCK) {
-      const reason =
-        explainUnscheduled(task, {
-          ...plannerState,
-          tasks: input.tasks,
-          studySessions: sessions,
-          preferences: prefs,
-          events: input.events,
-        }, now) ?? `${leftover} minutes are missing.`;
+    } else if (leftover >= MIN_BLOCK && !task.overflowRemind) {
+      const overflow = overflowForTask(task, {
+        ...plannerState,
+        tasks: input.tasks,
+        studySessions: sessions,
+        preferences: prefs,
+        events: input.events,
+        extraStudyMinutesByDate: extras,
+      }, now);
       warnings.push({
         type: "overload",
         taskId: task.id,
-        message: `${task.title}: ${reason}`,
+        message: overflow?.message ?? doesntFitFallback(task, leftover),
       });
     } else {
       const hours = hoursUntil(task.dueAt, now);
@@ -339,18 +351,6 @@ export function buildSchedule(input: {
           type: "tight",
           taskId: task.id,
           message: `${task.title} fits, but the window is tight. A missed session will overflow.`,
-        });
-      }
-    }
-    if (task.type === "test" || task.type === "quiz") {
-      const recommended =
-        task.estimatedMinutes > 0 ? task.estimatedMinutes : 120;
-      const planned = Math.max(0, recommended - leftover);
-      if (leftover >= MIN_BLOCK) {
-        warnings.push({
-          type: "study_short",
-          taskId: task.id,
-          message: `⚠️ You may not have enough study time before this test. Study planned: ${Math.round(planned / 60 * 10) / 10} hr. Recommended: ${Math.round(recommended / 60 * 10) / 10} hr. Remaining: ${leftover} min.`,
         });
       }
     }

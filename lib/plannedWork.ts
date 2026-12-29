@@ -1,8 +1,8 @@
 import { dayWorkCap, holdingMinutesOnDay } from "./dayBudget";
 import { sessionHasStarted } from "./due";
 import { formatClock, toTimeInput } from "./format";
-import { windowsForTask } from "./placeStudyPlan";
-import { sessionIsScheduled, sessionMinutes, unscheduledMinutes } from "./studySessions";
+import { overflowForTask } from "./overflow";
+import { sessionIsScheduled, sessionMinutes } from "./studySessions";
 import { addDays, formatWeekday, parseISODate, startOfDay, toISODate } from "./time";
 import type { AppState, StudySession, Task } from "./types";
 
@@ -86,34 +86,11 @@ export function budgetBeforeDue(task: Task, state: AppState, now = new Date()): 
       continue;
     }
     const used = holdingMinutesOnDay(state.studySessions ?? [], toISODate(cursor));
-    total += Math.max(0, dayWorkCap(state.preferences, cursor) - used);
+    total += Math.max(0, dayWorkCap(state.preferences, cursor, state.extraStudyMinutesByDate) - used);
   }
   return total;
 }
 
 export function explainUnscheduled(task: Task, state: AppState, now = new Date()): string | null {
-  const missing = unscheduledMinutes(task, state.studySessions ?? []);
-  if (missing < 15) return null;
-  const budget = budgetBeforeDue(task, state, now);
-  const weeknight = state.preferences.maxWeeknightMinutes;
-  if (budget < 15 || budget < missing) {
-    return `${missing} minutes are missing because the ${weeknight}-minute weeknight limit is already used.`;
-  }
-  const windows = windowsForTask({
-    task,
-    events: state.events,
-    studySessions: state.studySessions,
-    tasks: state.tasks,
-    now,
-    includeOwnSessions: true,
-    preferences: state.preferences,
-  });
-  const open = windows.reduce(
-    (sum, window) => sum + Math.min(Math.max(0, window.endMin - window.startMin), window.budgetMin ?? Number.POSITIVE_INFINITY),
-    0,
-  );
-  if (open < 15) {
-    return `${missing} minutes are missing. There is not enough open time before this is due.`;
-  }
-  return `${missing} minutes are missing.`;
+  return overflowForTask(task, state, now)?.message ?? null;
 }

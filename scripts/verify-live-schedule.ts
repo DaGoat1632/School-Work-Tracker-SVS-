@@ -154,6 +154,7 @@ function applyPlan(state: AppState): AppState {
     preferences: repaired.preferences,
     keptBlocks: repaired.blocks,
     studySessions: repaired.studySessions,
+    extraStudyMinutesByDate: repaired.extraStudyMinutesByDate,
     now,
   });
   return { ...repaired, blocks, warnings, planReady: true };
@@ -263,7 +264,7 @@ assert(
 assert(
   "warnings leftover minutes match unscheduled study minutes",
   planned.warnings
-    .filter((warning) => /unscheduled|minutes are missing/i.test(warning.message))
+    .filter((warning) => /doesn't fit before|unscheduled|minutes are missing/i.test(warning.message))
     .every((warning) => {
       const item = planned.tasks.find((task) => task.id === warning.taskId);
       return item ? unscheduledMinutes(item, sessions) >= 15 : false;

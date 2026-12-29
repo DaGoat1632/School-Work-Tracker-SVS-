@@ -125,6 +125,7 @@ export type Task = {
   aiPlan?: AiStudyPlan | null;
   planAddedToSchedule?: boolean;
   planGeneratedAt?: string | null;
+  overflowRemind?: boolean;
 };
 
 export type ScheduledBlock = {
@@ -165,6 +166,7 @@ export type AppState = {
   dismissedCompletePromptIds: string[];
   completePromptTaskId: string | null;
   sessionDonePromptId: string | null;
+  extraStudyMinutesByDate?: Record<string, number>;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
