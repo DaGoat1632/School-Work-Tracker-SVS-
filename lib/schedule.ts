@@ -228,7 +228,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
       return false;
     }
     const task = (state.tasks ?? []).find((item) => item.id === session.taskId);
-    return Boolean(session.completed || session.parkedByComplete || task?.completed);
+    return Boolean(session.completed || task?.completed);
   });
   for (const session of liveSessions) {
     const task = (state.tasks ?? []).find((item) => item.id === session.taskId);

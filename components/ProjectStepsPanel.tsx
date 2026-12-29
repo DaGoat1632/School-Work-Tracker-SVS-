@@ -33,38 +33,40 @@ export function ProjectStepsPanel({
       <div className="project-progress-track" role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}>
         <span style={{ width: `${progress.percent}%` }} />
       </div>
-      <ul className="project-progress-steps">
-        {steps.map((step) => {
-          const planned = visibleStudySessions(sessions, taskId, step.id);
-          return (
-            <li key={step.id} className={`project-progress-step ${step.completed ? "done" : ""}`}>
-              <input
-                type="checkbox"
-                className="round-check"
-                checked={step.completed}
-                onChange={() => onToggle(step.id)}
-                aria-label={`Mark ${step.title} done`}
-              />
-              <div className="project-progress-main">
-                <div className="project-progress-body">
-                  <p className="project-progress-title">
-                    <span>{step.title}</span>
-                    <span className="project-progress-mins">{step.estimatedMinutes} min</span>
-                  </p>
-                  <span className="project-progress-date">{formatStepDueDay(step.dueAt, today)}</span>
+      <SubtaskDropdown count={steps.length} noun="step">
+        <ul className="project-progress-steps">
+          {steps.map((step) => {
+            const planned = visibleStudySessions(sessions, taskId, step.id);
+            return (
+              <li key={step.id} className={`project-progress-step ${step.completed ? "done" : ""}`}>
+                <input
+                  type="checkbox"
+                  className="round-check"
+                  checked={step.completed}
+                  onChange={() => onToggle(step.id)}
+                  aria-label={`Mark ${step.title} done`}
+                />
+                <div className="project-progress-main">
+                  <div className="project-progress-body">
+                    <p className="project-progress-title">
+                      <span>{step.title}</span>
+                      <span className="project-progress-mins">{step.estimatedMinutes} min</span>
+                    </p>
+                    <span className="project-progress-date">{formatStepDueDay(step.dueAt, today)}</span>
+                  </div>
+                  <SubtaskDropdown count={planned.length} noun="session">
+                    <ul className="project-planned">
+                      {planned.map((session) => (
+                        <li key={session.id}>{plannedBlockLine(step.title, session, today)}</li>
+                      ))}
+                    </ul>
+                  </SubtaskDropdown>
                 </div>
-                <SubtaskDropdown count={planned.length} noun="session">
-                  <ul className="project-planned">
-                    {planned.map((session) => (
-                      <li key={session.id}>{plannedBlockLine(step.title, session, today)}</li>
-                    ))}
-                  </ul>
-                </SubtaskDropdown>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      </SubtaskDropdown>
     </div>
   );
 }

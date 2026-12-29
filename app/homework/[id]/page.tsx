@@ -59,14 +59,12 @@ export default function TaskDetailPage() {
 
       {task.steps && task.steps.length > 0 && (
         <section className="card p-5">
-          <SubtaskDropdown count={task.steps.length} noun="step">
-            <ProjectStepsPanel
-              steps={task.steps}
-              taskId={task.id}
-              sessions={sessions}
-              onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
-            />
-          </SubtaskDropdown>
+          <ProjectStepsPanel
+            steps={task.steps}
+            taskId={task.id}
+            sessions={sessions}
+            onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
+          />
         </section>
       )}
 
