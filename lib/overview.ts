@@ -316,7 +316,9 @@ export function studyBlocksForDay(state: AppState, day: Date): CompactBlock[] {
       const task = state.tasks.find((item) => item.id === session.taskId);
       return {
         id: session.id,
-        title: `Study: ${task?.title ?? "session"}`,
+        title: `Study: ${
+          task?.steps?.find((step) => step.id === session.stepId)?.title || task?.title || "session"
+        }`,
         startMin: session.startMin,
         endMin: session.endMin,
         minutes: Math.max(0, session.endMin - session.startMin),

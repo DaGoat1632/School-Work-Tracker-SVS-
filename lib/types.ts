@@ -81,9 +81,18 @@ export type AiStudyPlan = {
   testDayTip?: string | null;
 };
 
+export type ProjectStep = {
+  id: string;
+  title: string;
+  dueAt: string;
+  estimatedMinutes: number;
+  completed: boolean;
+};
+
 export type StudySession = {
   id: string;
   taskId: string;
+  stepId?: string;
   userId: string;
   day: string;
   date: string;
@@ -112,6 +121,7 @@ export type Task = {
   canSplit: boolean;
   completed: boolean;
   createdAt: string;
+  steps?: ProjectStep[];
   aiPlan?: AiStudyPlan | null;
   planAddedToSchedule?: boolean;
   planGeneratedAt?: string | null;

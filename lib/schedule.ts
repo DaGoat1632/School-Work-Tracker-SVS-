@@ -234,7 +234,9 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
     timed.push({
       id: session.id,
       kind: "study",
-      title: `Study: ${task?.title ?? "session"}`,
+      title: `Study: ${
+        task?.steps?.find((step) => step.id === session.stepId)?.title || task?.title || "session"
+      }`,
       start: session.startMin,
       end: session.endMin,
       sessionId: session.id,

@@ -16,6 +16,7 @@ import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "@/lib/due";
 import { duplicateTaskMessage, findDuplicateTask } from "@/lib/duplicateTask";
 import { detectTimeConflicts } from "@/lib/planning";
 import { canSpeak, speakText, stopSpeaking, unlockAudio } from "@/lib/speech";
+import { withSuggestedProjectSteps } from "@/lib/projectSteps";
 import { useStore } from "@/lib/store";
 import {
   buildVoiceContext,
@@ -170,7 +171,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
           setDuplicate({ existingId: existing.id, task: intent.task });
           message = duplicateTaskMessage(existing);
         } else {
-          const id = addTask(intent.task);
+          const id = addTask(withSuggestedProjectSteps(intent.task));
           if (!id) message = PAST_DUE_VOICE_MESSAGE;
         }
       }
@@ -519,7 +520,7 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
               onAddAnyway={() => {
                 const draft = duplicate.task;
                 setDuplicate(null);
-                const id = addTask(draft);
+                const id = addTask(withSuggestedProjectSteps(draft));
                 void playReply(id ? `Added ${draft.title}.` : PAST_DUE_VOICE_MESSAGE);
               }}
             />

@@ -98,7 +98,7 @@ function sessionFromGap(
 function fillUnscheduled(state: AppState, sessions: StudySession[], now: Date): StudySession[] {
   let next = [...sessions];
   const openTasks = [...state.tasks]
-    .filter((task) => !task.completed && unscheduledMinutes(task, next) >= 15)
+    .filter((task) => !task.completed && !task.steps?.length && unscheduledMinutes(task, next) >= 15)
     .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime());
 
   for (const task of openTasks) {

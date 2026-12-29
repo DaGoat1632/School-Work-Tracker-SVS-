@@ -12,7 +12,7 @@ import {
 } from "./freeWindows";
 import { isPastDue, sessionEndsAfterDue } from "./due";
 import { stampPlanVersion } from "./planVersion";
-import { sessionBlocksOtherTask } from "./studySessions";
+import { sessionBlocksOtherTask, sessionHoldsTime } from "./studySessions";
 import { startOfDay, toISODate } from "./time";
 import type { AiPlanSession, AiStudyPlan, FixedEvent, StudySession } from "./types";
 
@@ -130,22 +130,21 @@ export function windowsForTask(input: {
   })[];
   tasks?: { id: string; dueAt: string }[];
   now?: Date;
+  includeOwnSessions?: boolean;
 }): FreeWindow[] {
   const now = input.now ?? new Date();
   const due = new Date(input.task.dueAt);
   if (due.getTime() <= now.getTime()) return [];
   const exam = isExamTask(input.task);
-  const busy = (input.studySessions ?? []).filter((session) =>
-    sessionBlocksOtherTask(
-      {
-        ...session,
-        skipped: Boolean(session.skipped),
-        completed: Boolean(session.completed),
-      },
-      input.task,
-      input.tasks ?? [],
-    ),
-  );
+  const busy = (input.studySessions ?? []).filter((session) => {
+    const flags = {
+      ...session,
+      skipped: Boolean(session.skipped),
+      completed: Boolean(session.completed),
+    };
+    if (input.includeOwnSessions) return sessionHoldsTime(flags);
+    return sessionBlocksOtherTask(flags, input.task, input.tasks ?? []);
+  });
   const exclude: string[] = [];
   if (exam) exclude.push(toISODate(due));
 

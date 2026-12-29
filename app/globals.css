@@ -2180,3 +2180,136 @@ a.day-travel:focus-visible {
   padding: 0.45rem 0.75rem;
   cursor: pointer;
 }
+
+.project-steps {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.project-steps-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.project-step-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-step-row {
+  display: grid;
+  grid-template-columns: 1.6rem 1fr;
+  gap: 0.45rem 0.55rem;
+  align-items: center;
+  padding: 0.7rem 0.75rem;
+  border: 0.5px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--orange-fill);
+}
+
+.project-step-index {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 0.5px solid var(--orange-border);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+}
+
+.project-step-name {
+  width: 100%;
+}
+
+.project-step-row input[type="datetime-local"],
+.project-step-row input[type="number"] {
+  width: 100%;
+}
+
+.project-step-move {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-progress {
+  margin-top: 0.7rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.project-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.project-progress-track {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--orange-fill);
+  overflow: hidden;
+}
+
+.project-progress-track > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  border-radius: 99px;
+}
+
+.project-progress-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.project-progress-step {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  padding: 0.45rem 0.5rem;
+  border-radius: 10px;
+  border: 0.5px solid transparent;
+}
+
+.project-progress-step.done {
+  background: #e8f6ef;
+  border-color: #b7e0cc;
+}
+
+.project-progress-title {
+  margin: 0;
+  font-size: 13px;
+}
+
+.project-progress-step.done .project-progress-title {
+  color: var(--ok);
+}
+
+.project-progress-due {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+@media (min-width: 720px) {
+  .project-step-row {
+    grid-template-columns: 1.6rem minmax(8rem, 1.2fr) minmax(10rem, 1fr) 5.5rem;
+  }
+
+  .project-step-move {
+    grid-column: 2 / -1;
+  }
+}

@@ -13,6 +13,11 @@ import { snapStudyClockMins, formatClock, toTimeInput } from "./format";
 import { planFromStudySessions, studySessionsFromPlan } from "./aiStudyPlan";
 import { ensurePlacedPlan } from "./placeStudyPlan";
 import { placedWindowsForTask, replanLaterDueStudy, restoreOpenSessionsOrWarn } from "./replanStudy";
+import {
+  applyProjectStepPlan,
+  rescaleUnfinishedStepDates,
+  toggleProjectStepState,
+} from "./projectSteps";
 import { repairSavedStudyPlan } from "./repairStudyPlan";
 import { buildSchedule } from "./scheduler";
 import { createSeedState } from "./seed";
@@ -116,6 +121,7 @@ type StoreValue = {
     input: Omit<Task, "id" | "createdAt" | "remainingMinutes" | "completed">,
   ) => string;
   updateTask: (id: string, patch: Partial<Task>) => void;
+  toggleProjectStep: (taskId: string, stepId: string) => void;
   removeTask: (id: string) => void;
   saveAiPlan: (taskId: string, plan: AiStudyPlan) => void;
   addPlanToSchedule: (taskId: string) => void;
@@ -285,12 +291,14 @@ function loadState(): AppState {
       studySessions: (parsed.studySessions ?? []).map((session) => ({
         ...session,
         userId: session.userId || "local",
+        stepId: session.stepId,
         completed: Boolean(session.completed),
         skipped: Boolean(session.skipped),
         parkedByComplete: Boolean(session.parkedByComplete),
       })),
       tasks: (parsed.tasks ?? seed.tasks).map((task) => ({
         ...task,
+        steps: task.steps ?? [],
         priority:
           task.priority ??
           (task.difficulty === "hard"
@@ -359,34 +367,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (isDueDateTimePast(input.dueAt)) return "";
         clearRemovedUndo();
         const id = uid();
-        setState((current) =>
-          runPlan({
+        setState((current) => {
+          const task = {
+            ...input,
+            id,
+            remainingMinutes: Math.max(0, input.estimatedMinutes || 45),
+            estimatedMinutes: Math.max(0, input.estimatedMinutes || 45),
+            priority:
+              input.priority ??
+              (input.difficulty === "hard"
+                ? "high"
+                : input.difficulty === "easy"
+                  ? "low"
+                  : "medium"),
+            completed: false,
+            createdAt: new Date().toISOString(),
+            aiPlan: null,
+            planAddedToSchedule: false,
+            planGeneratedAt: null,
+          };
+          const next = {
             ...current,
             blocks: [],
             warnings: [],
-            tasks: [
-              ...current.tasks,
-              {
-                ...input,
-                id,
-                remainingMinutes: Math.max(0, input.estimatedMinutes || 45),
-                estimatedMinutes: Math.max(0, input.estimatedMinutes || 45),
-                priority:
-                  input.priority ??
-                  (input.difficulty === "hard"
-                    ? "high"
-                    : input.difficulty === "easy"
-                      ? "low"
-                      : "medium"),
-                completed: false,
-                createdAt: new Date().toISOString(),
-                aiPlan: null,
-                planAddedToSchedule: false,
-                planGeneratedAt: null,
-              },
-            ],
-          }),
-        );
+            tasks: [...current.tasks, task],
+          };
+          return runPlan(task.steps?.length ? applyProjectStepPlan(next, id) : next);
+        });
         return id;
       },
       updateTask: (id, patch) => {
@@ -406,6 +413,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               !("completed" in patch),
           );
           const replan = dueChanged || hoursChanged || remainingChanged;
+          if (previous?.steps?.length && dueChanged && patch.dueAt) {
+            const steps = rescaleUnfinishedStepDates(previous.steps, patch.dueAt);
+            const tasks = current.tasks.map((task) =>
+              task.id === id ? { ...task, ...patch, steps } : task,
+            );
+            const sessions = current.studySessions.filter((session) => {
+              if (session.taskId !== id) return true;
+              if (session.completed || session.parkedByComplete) return true;
+              const step = steps.find((item) => item.id === session.stepId);
+              return Boolean(step?.completed);
+            });
+            return runPlan(
+              applyProjectStepPlan({ ...current, tasks, studySessions: sessions, blocks: [], warnings: [] }, id),
+            );
+          }
           if (previous?.completed && patch.completed === false) {
             return runPlan(
               restoreSessionsAfterUncomplete(
@@ -438,6 +460,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }),
           );
         });
+      },
+      toggleProjectStep: (taskId, stepId) => {
+        setState((current) => runPlan(toggleProjectStepState(current, taskId, stepId)));
       },
       removeTask: (id) => {
         const task = state.tasks.find((item) => item.id === id);

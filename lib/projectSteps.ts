@@ -1,0 +1,272 @@
+import { studySessionsFromPlan } from "./aiStudyPlan";
+import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
+import { sessionHoldsTime, sessionMinutes } from "./studySessions";
+import { uid } from "./time";
+import type { AppState, ProjectStep, StudySession, Task, Warning } from "./types";
+
+export const DEFAULT_PROJECT_STEPS = ["Research", "Write draft", "Edit and Submit"] as const;
+
+export function isProjectTask(task: Pick<Task, "type" | "steps">): boolean {
+  return task.type === "project" || Boolean(task.steps?.length);
+}
+
+export function splitStepMinutes(total: number, count: number): number[] {
+  const n = Math.max(1, count);
+  const base = Math.max(15, Math.floor(Math.max(15, total) / n / 5) * 5);
+  const parts = Array.from({ length: n }, () => base);
+  let gap = Math.max(0, total - parts.reduce((sum, item) => sum + item, 0));
+  let index = n - 1;
+  while (gap > 0) {
+    parts[index] += 5;
+    gap -= 5;
+    index = (index - 1 + n) % n;
+  }
+  const extra = total - parts.reduce((sum, item) => sum + item, 0);
+  parts[n - 1] += extra;
+  return parts.map((item) => Math.max(15, item));
+}
+
+function lastStepDue(dueAt: string, now: Date): Date {
+  const due = new Date(dueAt);
+  const span = due.getTime() - now.getTime();
+  const pad = Math.min(60 * 60_000, Math.max(15 * 60_000, Math.floor(span * 0.08)));
+  const last = new Date(due.getTime() - pad);
+  return last.getTime() <= now.getTime() ? new Date(now.getTime() + 15 * 60_000) : last;
+}
+
+function snapNiceDue(date: Date, dueAt: string): Date {
+  const next = new Date(date);
+  if (next.getHours() < 12) next.setHours(8, 0, 0, 0);
+  else next.setHours(20, 0, 0, 0);
+  const due = new Date(dueAt).getTime();
+  if (next.getTime() >= due) {
+    const earlier = new Date(due - 60 * 60_000);
+    return earlier;
+  }
+  return next;
+}
+
+export function suggestStepDueAts(dueAt: string, count: number, now = new Date()): string[] {
+  const n = Math.max(1, count);
+  const last = lastStepDue(dueAt, now);
+  const start = now.getTime();
+  const end = Math.min(last.getTime(), new Date(dueAt).getTime() - 15 * 60_000);
+  const span = Math.max(15 * 60_000, end - start);
+  return Array.from({ length: n }, (_, index) => {
+    const t = start + ((index + 1) / n) * span;
+    const date = snapNiceDue(new Date(Math.min(t, end)), dueAt);
+    if (date.getTime() >= new Date(dueAt).getTime()) {
+      return new Date(new Date(dueAt).getTime() - 60 * 60_000).toISOString();
+    }
+    return date.toISOString();
+  });
+}
+
+export function withSuggestedProjectSteps<T extends { type: string; dueAt: string; estimatedMinutes?: number; steps?: ProjectStep[] }>(
+  task: T,
+  now = new Date(),
+): T {
+  if (task.type !== "project" || task.steps?.length) return task;
+  return {
+    ...task,
+    steps: suggestProjectSteps({
+      dueAt: task.dueAt,
+      estimatedMinutes: task.estimatedMinutes || 120,
+      now,
+    }),
+  };
+}
+
+export function suggestProjectSteps(input: {
+  dueAt: string;
+  estimatedMinutes: number;
+  now?: Date;
+}): ProjectStep[] {
+  const now = input.now ?? new Date();
+  const minutes = splitStepMinutes(Math.max(45, input.estimatedMinutes || 120), DEFAULT_PROJECT_STEPS.length);
+  const dues = suggestStepDueAts(input.dueAt, DEFAULT_PROJECT_STEPS.length, now);
+  return DEFAULT_PROJECT_STEPS.map((title, index) => ({
+    id: uid(),
+    title,
+    dueAt: dues[index],
+    estimatedMinutes: minutes[index],
+    completed: false,
+  }));
+}
+
+export function alignStepMinutes(steps: ProjectStep[], total: number): ProjectStep[] {
+  if (steps.length === 0) return steps;
+  const sum = steps.reduce((acc, step) => acc + Math.max(0, step.estimatedMinutes || 0), 0);
+  if (sum === total) return steps;
+  if (sum <= 0) {
+    const parts = splitStepMinutes(total, steps.length);
+    return steps.map((step, index) => ({ ...step, estimatedMinutes: parts[index] }));
+  }
+  const scaled = steps.map((step) => ({
+    ...step,
+    estimatedMinutes: Math.max(15, Math.round((step.estimatedMinutes / sum) * total)),
+  }));
+  const gap = total - scaled.reduce((acc, step) => acc + step.estimatedMinutes, 0);
+  scaled[scaled.length - 1] = {
+    ...scaled[scaled.length - 1],
+    estimatedMinutes: Math.max(15, scaled[scaled.length - 1].estimatedMinutes + gap),
+  };
+  return scaled;
+}
+
+export function clampStepsBeforeDue(steps: ProjectStep[], dueAt: string, now = new Date()): ProjectStep[] {
+  const due = new Date(dueAt).getTime();
+  const last = due - 15 * 60_000;
+  return steps.map((step, index) => {
+    let time = new Date(step.dueAt).getTime();
+    if (!Number.isFinite(time)) time = last;
+    if (time >= due) time = last - (steps.length - 1 - index) * 30 * 60_000;
+    if (time <= now.getTime()) time = now.getTime() + (index + 1) * 20 * 60_000;
+    if (time >= due) time = last;
+    return { ...step, dueAt: new Date(time).toISOString() };
+  });
+}
+
+export function rescaleUnfinishedStepDates(
+  steps: ProjectStep[],
+  nextDueAt: string,
+  now = new Date(),
+): ProjectStep[] {
+  const unfinished = steps.filter((step) => !step.completed);
+  if (unfinished.length === 0) return clampStepsBeforeDue(steps, nextDueAt, now);
+  const dues = suggestStepDueAts(nextDueAt, unfinished.length, now);
+  let cursor = 0;
+  return steps.map((step) => {
+    if (step.completed) return step;
+    const dueAt = dues[cursor];
+    cursor += 1;
+    return { ...step, dueAt };
+  });
+}
+
+export function stepProgress(steps: ProjectStep[] | undefined): {
+  done: number;
+  total: number;
+  percent: number;
+  remainingMinutes: number;
+} {
+  const list = steps ?? [];
+  const total = list.reduce((sum, step) => sum + Math.max(0, step.estimatedMinutes), 0);
+  const done = list
+    .filter((step) => step.completed)
+    .reduce((sum, step) => sum + Math.max(0, step.estimatedMinutes), 0);
+  return {
+    done,
+    total,
+    percent: total <= 0 ? 0 : Math.round((done / total) * 100),
+    remainingMinutes: Math.max(0, total - done),
+  };
+}
+
+export function completedStepMinutes(stepId: string, sessions: StudySession[]): number {
+  return sessions
+    .filter((session) => session.stepId === stepId && session.completed && !session.skipped)
+    .reduce((sum, session) => sum + sessionMinutes(session), 0);
+}
+
+export function applyProjectStepPlan(state: AppState, taskId: string, now = new Date()): AppState {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task?.steps?.length || task.completed) return state;
+
+  let sessions = (state.studySessions ?? []).filter((session) => {
+    if (session.taskId !== taskId) return true;
+    if (session.completed || session.parkedByComplete) return true;
+    const step = task.steps?.find((item) => item.id === session.stepId);
+    return Boolean(step?.completed);
+  });
+
+  let missing = 0;
+  for (const step of task.steps) {
+    if (step.completed) continue;
+    const left = Math.max(0, step.estimatedMinutes - completedStepMinutes(step.id, sessions));
+    if (left < 15) continue;
+    const windows = windowsForTask({
+      task: { id: task.id, type: task.type, dueAt: step.dueAt, title: step.title },
+      events: state.events,
+      studySessions: sessions,
+      tasks: state.tasks,
+      now,
+      includeOwnSessions: true,
+    });
+    const planTask = {
+      ...task,
+      title: step.title,
+      dueAt: step.dueAt,
+      estimatedMinutes: left,
+      remainingMinutes: left,
+      type: "project" as const,
+    };
+    const placed = ensurePlacedPlan(planTask, buildLocalStudyPlan(planTask, windows, now), windows, now);
+    const generated = studySessionsFromPlan(task.id, placed, windows, step.dueAt).map((session) => ({
+      ...session,
+      stepId: step.id,
+      focus: step.title,
+    }));
+    const placedMin = generated.reduce((sum, session) => sum + sessionMinutes(session), 0);
+    missing += Math.max(0, left - placedMin);
+    sessions = [...sessions, ...generated];
+  }
+
+  const warnings: Warning[] = (state.warnings ?? []).filter(
+    (warning) => !(warning.taskId === taskId && /minutes are missing/i.test(warning.message)),
+  );
+  if (missing >= 15) {
+    warnings.push({
+      type: "overload",
+      taskId,
+      message: `${task.title} steps cannot all fit. ${missing} minutes are missing.`,
+    });
+  }
+
+  return {
+    ...state,
+    studySessions: sessions,
+    warnings,
+    tasks: state.tasks.map((item) =>
+      item.id === taskId
+        ? {
+            ...item,
+            remainingMinutes: stepProgress(item.steps).remainingMinutes,
+            planAddedToSchedule: sessions.some((session) => session.taskId === taskId && sessionHoldsTime(session)),
+          }
+        : item,
+    ),
+  };
+}
+
+export function toggleProjectStepState(state: AppState, taskId: string, stepId: string, now = new Date()): AppState {
+  const task = state.tasks.find((item) => item.id === taskId);
+  const step = task?.steps?.find((item) => item.id === stepId);
+  if (!task || !step) return state;
+  const completed = !step.completed;
+  const steps = task.steps!.map((item) => (item.id === stepId ? { ...item, completed } : item));
+  let sessions = [...(state.studySessions ?? [])];
+  if (completed) {
+    sessions = sessions.map((session) =>
+      session.taskId === taskId && session.stepId === stepId && !session.completed
+        ? { ...session, parkedByComplete: true }
+        : session,
+    );
+  } else {
+    sessions = sessions.map((session) =>
+      session.taskId === taskId && session.stepId === stepId
+        ? { ...session, parkedByComplete: false }
+        : session,
+    );
+  }
+  const next: AppState = {
+    ...state,
+    tasks: state.tasks.map((item) =>
+      item.id === taskId
+        ? { ...item, steps, remainingMinutes: stepProgress(steps).remainingMinutes }
+        : item,
+    ),
+    studySessions: sessions,
+  };
+  return completed ? next : applyProjectStepPlan(next, taskId, now);
+}
