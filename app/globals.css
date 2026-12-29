@@ -1583,6 +1583,10 @@ textarea {
   gap: 8px;
 }
 
+.hw-remove-actions.three {
+  grid-template-columns: 1fr;
+}
+
 .session-done-actions {
   display: grid;
   gap: 8px;
