@@ -11,6 +11,7 @@ export const DAYS_MON_FIRST: readonly WeekdayName[] = [
 ];
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 const WEEKDAYS_LONG = [
   "Sunday",
   "Monday",
@@ -118,6 +119,17 @@ export function formatWeekdayLong(dayIndex: number): string {
 export function formatDue(iso: string): string {
   const date = new Date(iso);
   return `${formatDayLabel(date)} ${formatTime(date)}`;
+}
+
+/** Homework step pills: Today, Tomorrow, or "Tue, Dec 29" — no time. */
+export function formatStepDueDay(iso: string, today = new Date()): string {
+  const date = new Date(iso);
+  const day = startOfDay(date);
+  const now = startOfDay(today);
+  const diff = Math.round((day.getTime() - now.getTime()) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  return `${WEEKDAYS[weekday(date)]}, ${MONTHS_SHORT[date.getMonth()]} ${date.getDate()}`;
 }
 
 export function sameDay(a: Date, b: Date): boolean {

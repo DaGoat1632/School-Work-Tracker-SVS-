@@ -1,7 +1,7 @@
 import { studySessionsFromPlan } from "./aiStudyPlan";
 import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
 import { sessionHoldsTime, sessionMinutes } from "./studySessions";
-import { uid } from "./time";
+import { addDays, combineDateAndTime, startOfDay, toISODate, uid } from "./time";
 import type { AppState, ProjectStep, StudySession, Task, Warning } from "./types";
 
 export const DEFAULT_PROJECT_STEPS = ["Research", "Write draft", "Edit and Submit"] as const;
@@ -26,40 +26,101 @@ export function splitStepMinutes(total: number, count: number): number[] {
   return parts.map((item) => Math.max(15, item));
 }
 
-function lastStepDue(dueAt: string, now: Date): Date {
-  const due = new Date(dueAt);
-  const span = due.getTime() - now.getTime();
-  const pad = Math.min(60 * 60_000, Math.max(15 * 60_000, Math.floor(span * 0.08)));
-  const last = new Date(due.getTime() - pad);
-  return last.getTime() <= now.getTime() ? new Date(now.getTime() + 15 * 60_000) : last;
+const STEP_EVENING_HOUR = 20;
+const STEP_STACK_HOURS = [16, 18, 20];
+
+function eveningOn(day: Date, hour = STEP_EVENING_HOUR): Date {
+  return combineDateAndTime(day, `${String(hour).padStart(2, "0")}:00`);
 }
 
-function snapNiceDue(date: Date, dueAt: string): Date {
-  const next = new Date(date);
-  if (next.getHours() < 12) next.setHours(8, 0, 0, 0);
-  else next.setHours(20, 0, 0, 0);
+function avoidMorningHour(date: Date, dueAt: string): Date {
   const due = new Date(dueAt).getTime();
+  let next = new Date(date);
+  if (next.getHours() === 7 || next.getHours() === 8) {
+    const evening = eveningOn(next);
+    next = evening.getTime() < due ? evening : eveningOn(addDays(startOfDay(next), -1));
+  }
   if (next.getTime() >= due) {
-    const earlier = new Date(due - 60 * 60_000);
-    return earlier;
+    next = eveningOn(addDays(startOfDay(new Date(dueAt)), -1));
+    if (next.getTime() >= due) {
+      next = new Date(due - 15 * 60_000);
+      if (next.getHours() === 7 || next.getHours() === 8) {
+        next.setHours(18, 0, 0, 0);
+        if (next.getTime() >= due) next = new Date(due - 15 * 60_000);
+      }
+    }
   }
   return next;
 }
 
+function lastWorkEvening(dueAt: string, now: Date): Date {
+  const due = new Date(dueAt);
+  let last = eveningOn(addDays(startOfDay(due), -1));
+  if (last.getTime() >= due.getTime() || last.getTime() <= now.getTime()) {
+    const tonight = eveningOn(now);
+    if (tonight.getTime() > now.getTime() && tonight.getTime() < due.getTime()) {
+      last = tonight;
+    } else {
+      last = avoidMorningHour(new Date(Math.min(due.getTime() - 15 * 60_000, now.getTime() + 60 * 60_000)), dueAt);
+      if (last.getTime() <= now.getTime()) last = avoidMorningHour(new Date(now.getTime() + 15 * 60_000), dueAt);
+    }
+  }
+  return last;
+}
+
+function workEvenings(now: Date, last: Date, due: Date): Date[] {
+  const out: Date[] = [];
+  let cursor = startOfDay(now);
+  const end = startOfDay(last);
+  while (cursor.getTime() <= end.getTime()) {
+    const evening = eveningOn(cursor);
+    if (evening.getTime() > now.getTime() && evening.getTime() < due.getTime()) {
+      out.push(evening);
+    }
+    cursor = addDays(cursor, 1);
+  }
+  if (!out.some((day) => toISODate(day) === toISODate(last)) && last.getTime() > now.getTime() && last.getTime() < due.getTime()) {
+    out.push(last);
+  }
+  if (out.length === 0) out.push(last);
+  return out.sort((a, b) => a.getTime() - b.getTime());
+}
+
+function stackOnEvenings(days: Date[], count: number, dueAt: string, now: Date): Date[] {
+  const due = new Date(dueAt).getTime();
+  const stacked: Date[] = [];
+  let dayIndex = days.length - 1;
+  let hourIndex = STEP_STACK_HOURS.length - 1;
+  while (stacked.length < count && dayIndex >= 0) {
+    const date = eveningOn(days[dayIndex], STEP_STACK_HOURS[hourIndex]);
+    if (date.getTime() > now.getTime() && date.getTime() < due) stacked.push(date);
+    hourIndex -= 1;
+    if (hourIndex < 0) {
+      hourIndex = STEP_STACK_HOURS.length - 1;
+      dayIndex -= 1;
+    }
+  }
+  while (stacked.length < count) {
+    stacked.push(avoidMorningHour(new Date(due - (stacked.length + 1) * 30 * 60_000), dueAt));
+  }
+  return stacked.sort((a, b) => a.getTime() - b.getTime()).slice(-count);
+}
+
 export function suggestStepDueAts(dueAt: string, count: number, now = new Date()): string[] {
   const n = Math.max(1, count);
-  const last = lastStepDue(dueAt, now);
-  const start = now.getTime();
-  const end = Math.min(last.getTime(), new Date(dueAt).getTime() - 15 * 60_000);
-  const span = Math.max(15 * 60_000, end - start);
-  return Array.from({ length: n }, (_, index) => {
-    const t = start + ((index + 1) / n) * span;
-    const date = snapNiceDue(new Date(Math.min(t, end)), dueAt);
-    if (date.getTime() >= new Date(dueAt).getTime()) {
-      return new Date(new Date(dueAt).getTime() - 60 * 60_000).toISOString();
-    }
-    return date.toISOString();
-  });
+  const due = new Date(dueAt);
+  const last = lastWorkEvening(dueAt, now);
+  const days = workEvenings(now, last, due);
+  const picked =
+    days.length < n
+      ? stackOnEvenings(days, n, dueAt, now)
+      : Array.from({ length: n }, (_, index) => {
+          if (index === n - 1) return days[days.length - 1];
+          if (n === 1) return days[days.length - 1];
+          const slot = Math.round((index / (n - 1)) * (days.length - 1));
+          return days[Math.min(days.length - 1, slot)];
+        });
+  return picked.map((date) => avoidMorningHour(date, dueAt).toISOString());
 }
 
 export function withSuggestedProjectSteps<T extends { type: string; dueAt: string; estimatedMinutes?: number; steps?: ProjectStep[] }>(
@@ -123,7 +184,7 @@ export function clampStepsBeforeDue(steps: ProjectStep[], dueAt: string, now = n
     if (time >= due) time = last - (steps.length - 1 - index) * 30 * 60_000;
     if (time <= now.getTime()) time = now.getTime() + (index + 1) * 20 * 60_000;
     if (time >= due) time = last;
-    return { ...step, dueAt: new Date(time).toISOString() };
+    return { ...step, dueAt: avoidMorningHour(new Date(time), dueAt).toISOString() };
   });
 }
 
@@ -149,17 +210,22 @@ export function stepProgress(steps: ProjectStep[] | undefined): {
   total: number;
   percent: number;
   remainingMinutes: number;
+  doneSteps: number;
+  totalSteps: number;
 } {
   const list = steps ?? [];
   const total = list.reduce((sum, step) => sum + Math.max(0, step.estimatedMinutes), 0);
   const done = list
     .filter((step) => step.completed)
     .reduce((sum, step) => sum + Math.max(0, step.estimatedMinutes), 0);
+  const doneSteps = list.filter((step) => step.completed).length;
   return {
     done,
     total,
     percent: total <= 0 ? 0 : Math.round((done / total) * 100),
     remainingMinutes: Math.max(0, total - done),
+    doneSteps,
+    totalSteps: list.length,
   };
 }
 

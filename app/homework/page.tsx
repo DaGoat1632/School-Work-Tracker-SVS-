@@ -304,7 +304,11 @@ function TaskCard({
           {pastDue && <p className="past-due-tag">Past due since {pastDueDateLabel(task.dueAt)}</p>}
           {stale && !pastDue && <p className="task-warn">This plan is out of date</p>}
           {task.steps && task.steps.length > 0 && (
-            <ProjectStepsPanel steps={task.steps} onToggle={(stepId) => toggleProjectStep(task.id, stepId)} />
+            <ProjectStepsPanel
+              steps={task.steps}
+              now={now}
+              onToggle={(stepId) => toggleProjectStep(task.id, stepId)}
+            />
           )}
         </div>
         <div className="hw-actions">
