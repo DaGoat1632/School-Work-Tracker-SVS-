@@ -53,6 +53,7 @@ import {
   STORAGE_KEY,
   storedEquals,
   SYNC_CHANNEL,
+  writeBackup,
   writeStoredState,
 } from "./persist";
 import {
@@ -68,6 +69,12 @@ import {
   withDeletedTask,
   type ItemConflict,
 } from "./tabSync";
+import {
+  applyWallClockConversion,
+  listWallClockChanges,
+  needsWallClockConversion,
+  type WallChange,
+} from "./wallClock";
 import { DEFAULT_PREFERENCES } from "./types";
 import type {
   AiStudyPlan,
@@ -166,6 +173,9 @@ type StoreValue = {
   retrySave: () => void;
   conflict: ItemConflict | null;
   keepConflict: (which: "thisTab" | "otherTab") => void;
+  wallChanges: WallChange[] | null;
+  convertWallClock: () => void;
+  skipWallConvert: () => void;
 };
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -290,6 +300,7 @@ function loadState(): AppState {
       extraStudyMinutesByDate: parsed.extraStudyMinutesByDate ?? {},
       deletedTaskIds: parsed.deletedTaskIds ?? [],
       deletedEventIds: parsed.deletedEventIds ?? [],
+      wallClockVersion: parsed.wallClockVersion,
       studySessions: (parsed.studySessions ?? []).map((session) => ({
         ...session,
         userId: session.userId || "local",
@@ -329,6 +340,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [undoToast, setUndoToast] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ItemConflict | null>(null);
+  const [wallChanges, setWallChanges] = useState<WallChange[] | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const lastRecipe = useRef<((latest: AppState) => AppState) | null>(null);
@@ -481,7 +493,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    setState(loadState());
+    const loaded = loadState();
+    setState(loaded);
+    if (needsWallClockConversion(loaded)) {
+      setWallChanges(listWallClockChanges(loaded));
+    }
     setHydrated(true);
   }, []);
 
@@ -954,6 +970,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (recipe) commit(recipe);
       },
       conflict,
+      wallChanges,
+      convertWallClock: () => {
+        const latest = readLatest();
+        const raw = readStoredRaw() ?? JSON.stringify(latest);
+        writeBackup(raw);
+        skipConflictRef.current = true;
+        commit(() => applyWallClockConversion(latest));
+        skipConflictRef.current = false;
+        setWallChanges(null);
+      },
+      skipWallConvert: () => setWallChanges(null),
       keepConflict: (which) => {
         const open = conflict;
         if (!open) return;
@@ -963,7 +990,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         skipConflictRef.current = false;
       },
     }),
-    [state, hydrated, undoToast, saveError, conflict],
+    [state, hydrated, undoToast, saveError, conflict, wallChanges],
   );
 
   return (

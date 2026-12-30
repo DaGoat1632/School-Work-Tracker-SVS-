@@ -1,7 +1,9 @@
 import type { AppState } from "./types";
+import { WALL_BACKUP_KEY } from "./wallClock";
 
 export const STORAGE_KEY = "stride-student-planner-v2";
 export const SYNC_CHANNEL = "stride-student-planner-sync";
+export { WALL_BACKUP_KEY };
 
 export const OFFLINE_BANNER = "You're offline. Changes are saved on this device.";
 export const OFFLINE_LEO_MESSAGE = "Leo's voice needs internet.";
@@ -22,6 +24,16 @@ export function parseStoredState(raw: string | null): AppState | null {
     return JSON.parse(raw) as AppState;
   } catch {
     return null;
+  }
+}
+
+export function writeBackup(raw: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    window.localStorage.setItem(WALL_BACKUP_KEY, raw);
+    return true;
+  } catch {
+    return false;
   }
 }
 

@@ -33,6 +33,7 @@ import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
 import { formatDue } from "@/lib/time";
 import type { Difficulty, ProjectStep, StudySession, Task, TaskPriority } from "@/lib/types";
+import { toDateTimeLocalValue, toWallDateTime } from "@/lib/wallClock";
 import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 const HOUR_OPTIONS = [
@@ -61,9 +62,7 @@ function selectedHourMinutes(minutes: number): number {
 }
 
 function toDateTimeLocal(iso: string): string {
-  const date = new Date(iso);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return toDateTimeLocalValue(iso);
 }
 
 function IconEdit() {
@@ -135,7 +134,7 @@ function TaskEditForm({
 
   const dueUnchanged = toDateTimeLocal(task.dueAt) === dueAt;
   const dueInvalid = Boolean(dueAt) && isDueDateTimePast(dueAt) && !dueUnchanged;
-  const dueIso = dueAt ? new Date(dueAt).toISOString() : task.dueAt;
+  const dueIso = dueAt ? toWallDateTime(dueAt) : task.dueAt;
   const stepMinutes = steps.reduce((sum, step) => sum + (step.estimatedMinutes || 0), 0);
 
   useEffect(() => {

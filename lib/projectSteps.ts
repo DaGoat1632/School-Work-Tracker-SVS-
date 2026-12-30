@@ -7,6 +7,7 @@ import type { FreeWindow } from "./freeWindows";
 import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
 import { sessionHoldsTime, sessionMinutes } from "./studySessions";
 import { addDays, combineDateAndTime, startOfDay, toISODate, uid } from "./time";
+import { parseDueDate, wallFromDate } from "./wallClock";
 import type { AppState, ProjectStep, StudySession, Task, Warning } from "./types";
 
 export const DEFAULT_PROJECT_STEPS = ["Research", "Write draft", "Edit and Submit"] as const;
@@ -39,14 +40,14 @@ function eveningOn(day: Date, hour = STEP_EVENING_HOUR): Date {
 }
 
 function avoidMorningHour(date: Date, dueAt: string): Date {
-  const due = new Date(dueAt).getTime();
+  const due = parseDueDate(dueAt).getTime();
   let next = new Date(date);
   if (next.getHours() === 7 || next.getHours() === 8) {
     const evening = eveningOn(next);
     next = evening.getTime() < due ? evening : eveningOn(addDays(startOfDay(next), -1));
   }
   if (next.getTime() >= due) {
-    next = eveningOn(addDays(startOfDay(new Date(dueAt)), -1));
+    next = eveningOn(addDays(startOfDay(parseDueDate(dueAt)), -1));
     if (next.getTime() >= due) {
       next = new Date(due - 15 * 60_000);
       if (next.getHours() === 7 || next.getHours() === 8) {
@@ -59,7 +60,7 @@ function avoidMorningHour(date: Date, dueAt: string): Date {
 }
 
 function lastWorkEvening(dueAt: string, now: Date): Date {
-  const due = new Date(dueAt);
+  const due = parseDueDate(dueAt);
   let last = eveningOn(addDays(startOfDay(due), -1));
   if (last.getTime() >= due.getTime() || last.getTime() <= now.getTime()) {
     const tonight = eveningOn(now);
@@ -92,7 +93,7 @@ function workEvenings(now: Date, last: Date, due: Date): Date[] {
 }
 
 function stackOnEvenings(days: Date[], count: number, dueAt: string, now: Date): Date[] {
-  const due = new Date(dueAt).getTime();
+  const due = parseDueDate(dueAt).getTime();
   const stacked: Date[] = [];
   let dayIndex = days.length - 1;
   let hourIndex = STEP_STACK_HOURS.length - 1;
@@ -113,7 +114,7 @@ function stackOnEvenings(days: Date[], count: number, dueAt: string, now: Date):
 
 export function suggestStepDueAts(dueAt: string, count: number, now = new Date()): string[] {
   const n = Math.max(1, count);
-  const due = new Date(dueAt);
+  const due = parseDueDate(dueAt);
   const last = lastWorkEvening(dueAt, now);
   const days = workEvenings(now, last, due);
   const picked =
@@ -125,7 +126,7 @@ export function suggestStepDueAts(dueAt: string, count: number, now = new Date()
           const slot = Math.round((index / (n - 1)) * (days.length - 1));
           return days[Math.min(days.length - 1, slot)];
         });
-  return picked.map((date) => avoidMorningHour(date, dueAt).toISOString());
+  return picked.map((date) => wallFromDate(avoidMorningHour(date, dueAt)));
 }
 
 export function withSuggestedProjectSteps<T extends { type: string; dueAt: string; estimatedMinutes?: number; steps?: ProjectStep[] }>(
@@ -181,7 +182,7 @@ export function alignStepMinutes(steps: ProjectStep[], total: number): ProjectSt
 }
 
 export function clampStepsBeforeDue(steps: ProjectStep[], dueAt: string, now = new Date()): ProjectStep[] {
-  const due = new Date(dueAt).getTime();
+  const due = parseDueDate(dueAt).getTime();
   const last = due - 15 * 60_000;
   return steps.map((step, index) => {
     let time = new Date(step.dueAt).getTime();
@@ -189,7 +190,7 @@ export function clampStepsBeforeDue(steps: ProjectStep[], dueAt: string, now = n
     if (time >= due) time = last - (steps.length - 1 - index) * 30 * 60_000;
     if (time <= now.getTime()) time = now.getTime() + (index + 1) * 20 * 60_000;
     if (time >= due) time = last;
-    return { ...step, dueAt: avoidMorningHour(new Date(time), dueAt).toISOString() };
+    return { ...step, dueAt: wallFromDate(avoidMorningHour(new Date(time), dueAt)) };
   });
 }
 

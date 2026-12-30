@@ -41,6 +41,7 @@ import {
   voiceHeardSummary,
   type VoicePending,
 } from "@/lib/voiceConfirm";
+import { parseDueDate, toWallDateTime } from "@/lib/wallClock";
 
 const SPEECH_PAUSE_MS = 2000;
 
@@ -799,7 +800,7 @@ function VoiceConfirmFields({
     );
   }
   const dueAt = pending.kind === "add_task" ? pending.task.dueAt : pending.dueAt;
-  const due = new Date(dueAt);
+  const due = parseDueDate(dueAt);
   const dateValue = `${due.getFullYear()}-${pad2(due.getMonth() + 1)}-${pad2(due.getDate())}`;
   const timeValue = `${pad2(due.getHours())}:${pad2(due.getMinutes())}`;
   const name = pending.kind === "add_task" ? pending.task.title : pending.title;
@@ -807,7 +808,7 @@ function VoiceConfirmFields({
   const minutes = pending.kind === "add_task" ? pending.task.estimatedMinutes : pending.estimatedMinutes;
 
   function setDue(date: string, time: string) {
-    const iso = new Date(`${date}T${time}`).toISOString();
+    const iso = toWallDateTime(`${date}T${time}`);
     if (pending.kind === "add_task") {
       onChange({ ...pending, task: { ...pending.task, dueAt: iso } });
     } else if (pending.kind === "set_due") {

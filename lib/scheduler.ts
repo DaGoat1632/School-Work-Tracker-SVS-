@@ -27,6 +27,7 @@ import {
   toISODate,
   uid,
 } from "./time";
+import { parseDueDate, wallFromDate } from "./wallClock";
 
 type Interval = { start: number; end: number };
 
@@ -229,7 +230,7 @@ export function buildSchedule(input: {
   function placeChunk(task: Task, day: Date, minutes: number, taskDayCap: number): boolean {
     const key = toISODate(day);
     const rec = recommendWindow(plannerState, day);
-    const due = new Date(task.dueAt);
+    const due = parseDueDate(task.dueAt);
     const dueEnd = sameDay(due, day) ? due.getHours() * 60 + due.getMinutes() : 24 * 60;
     if (dueEnd <= rec.start) return false;
     const slots = slotsByDay.get(key);
@@ -258,8 +259,8 @@ export function buildSchedule(input: {
         id: uid(),
         taskId: task.id,
         title: task.title,
-        start: start.toISOString(),
-        end: addMinutes(start, chunk).toISOString(),
+        start: wallFromDate(start),
+        end: wallFromDate(addMinutes(start, chunk)),
         minutes: chunk,
         status: "planned",
       });
@@ -276,7 +277,7 @@ export function buildSchedule(input: {
     if (sessions.some((session) => session.taskId === task.id && sessionHoldsTime(session))) {
       continue;
     }
-    const dueDay = startOfDay(new Date(task.dueAt));
+    const dueDay = startOfDay(parseDueDate(task.dueAt));
     const lastDayIndex = Math.max(
       0,
       Math.min(
@@ -329,7 +330,7 @@ export function buildSchedule(input: {
   const warnings: Warning[] = [];
   for (const task of openTasks) {
     const leftover = remainingByTask.get(task.id) ?? 0;
-    if (new Date(task.dueAt).getTime() < now.getTime() && leftover > 0) {
+    if (parseDueDate(task.dueAt).getTime() < now.getTime() && leftover > 0) {
       warnings.push({
         type: "past_due",
         taskId: task.id,

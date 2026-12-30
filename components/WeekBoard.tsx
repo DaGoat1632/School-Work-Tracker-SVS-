@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DayColumn } from "@/components/DayColumn";
 import { ScheduleRangeNav } from "@/components/ScheduleRangeNav";
@@ -19,6 +20,7 @@ import {
   weekTitle,
   weekViewHref,
 } from "@/lib/time";
+import { PHONE_WEEK_MAX_PX, phoneWeekSections } from "@/lib/phoneWeek";
 
 export function WeekBoard() {
   const { state } = useStore();
@@ -40,6 +42,18 @@ export function WeekBoard() {
         : toISODate(monday);
   const windows = weekStudyWindows(state, monday);
   const overflows = week === 0 ? overflowList(state, now) : [];
+  const [phoneWeek, setPhoneWeek] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia(`(max-width: ${PHONE_WEEK_MAX_PX}px)`);
+    function sync() {
+      setPhoneWeek(media.matches);
+    }
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const stacked = phoneWeek && week === 0;
+  const sections = stacked ? phoneWeekSections(days, now) : { upcoming: days, past: [] as Date[] };
 
   function go(nextWeek: number, dayKey: string, history: "push" | "replace" = "replace") {
     const href = weekViewHref(nextWeek, dayKey);
@@ -55,7 +69,7 @@ export function WeekBoard() {
           <p className="text-lg">{weekTitle(monday, now)}</p>
           <p className="week-tap-hint">Tap a day or task</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="week-phone-actions flex flex-wrap gap-2">
           <button
             type="button"
             className={`btn ${week === -1 ? "work" : "secondary"}`}
@@ -97,7 +111,7 @@ export function WeekBoard() {
         return <OverflowFix key={item.taskId} task={task} message={item.message} />;
       })}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="week-phone-actions flex flex-wrap gap-2">
         <Link href="/add/work" className="btn work">
           + Task
         </Link>
@@ -106,8 +120,11 @@ export function WeekBoard() {
         </Link>
       </div>
 
-      <section className="week-board" aria-label={weekTitle(monday, now)}>
-        {days.map((day) => {
+      <section
+        className={`week-board ${phoneWeek ? "week-board-phone" : ""}`}
+        aria-label={weekTitle(monday, now)}
+      >
+        {sections.upcoming.map((day) => {
           const key = toISODate(day);
           return (
             <DayColumn
@@ -119,6 +136,25 @@ export function WeekBoard() {
             />
           );
         })}
+        {stacked && sections.past.length > 0 ? (
+          <details className="week-past-days">
+            <summary>Earlier this week</summary>
+            <div className="week-past-days-list">
+              {sections.past.map((day) => {
+                const key = toISODate(day);
+                return (
+                  <DayColumn
+                    key={key}
+                    day={day}
+                    today={false}
+                    selected={key === selectedKey}
+                    onSelect={() => go(week, key)}
+                  />
+                );
+              })}
+            </div>
+          </details>
+        ) : null}
       </section>
 
       {windows.length > 0 && (

@@ -170,6 +170,7 @@ export type AppState = {
   extraStudyMinutesByDate?: Record<string, number>;
   deletedTaskIds?: string[];
   deletedEventIds?: string[];
+  wallClockVersion?: number;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
