@@ -8,6 +8,7 @@ import { TASK_TYPES } from "@/lib/labels";
 import { freeMinutesLabel } from "@/lib/overview";
 import { studyCardTitle } from "@/lib/plannedWork";
 import { listDayOverlaps, scheduleForWeekPanel, type DayScheduleRow } from "@/lib/schedule";
+import { useScheduleDetail } from "@/components/scheduleDetailContext";
 import { useStore } from "@/lib/store";
 import { formatWeekday, toISODate } from "@/lib/time";
 import { glyphIcon, scheduleRowTypeGlyph } from "@/lib/typeIcons";
@@ -36,6 +37,7 @@ export function ScheduleEventCard({
   conflict?: boolean;
 }) {
   const { state, clickSessionDone } = useStore();
+  const detail = useScheduleDetail();
   const [cancelOpen, setCancelOpen] = useState(false);
   const task = row.taskId ? state.tasks.find((item) => item.id === row.taskId) : undefined;
   const typeLabel =
@@ -73,6 +75,7 @@ export function ScheduleEventCard({
           href={travel.mapsUrl}
           target="_blank"
           rel="noreferrer"
+          onClick={(event) => event.stopPropagation()}
         >
           <TypeIcon kind="travel" icon={travelIcon} />
           check travel time
@@ -83,43 +86,56 @@ export function ScheduleEventCard({
       <div
         className={`day-card ${toneClass(row)} ${done ? "done" : ""} ${conflict ? "conflict" : ""} ${row.compactCompleted ? "completed-line" : ""}`}
       >
-        <div className="day-card-inner">
-          <TypeIcon
-            kind={conflict ? "conflict" : visual.kind}
-            icon={glyphIcon(conflict ? "alert-triangle" : visual.glyph)}
-          />
-          <div className="day-card-body">
-            {row.kind === "study" && (task?.type === "test" || task?.type === "quiz") && !row.compactCompleted && (
-              <p className="day-card-badge">{task.type === "quiz" ? "Quiz" : "Test"}</p>
-            )}
-            <p className="day-card-title">{row.compactCompleted ? `Completed · ${title.replace(/^Completed · /, "")}` : title}</p>
-            {time && !row.compactCompleted ? <p className="day-card-time">{time}</p> : null}
-            {!row.compactCompleted && (
-              <p className="day-card-meta">{scheduleTypeLine(typeLabel, minutes, Boolean(time), conflict)}</p>
-            )}
-            {row.kind === "study" && row.sessionId && (
-              <button
-                type="button"
-                className="day-card-done"
-                aria-label={done ? `Mark ${title} not done` : `Mark ${title} done`}
-                aria-pressed={done}
-                onClick={() => clickSessionDone(row.sessionId!)}
-              >
-                <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
-                {done ? "Undo" : "Done"}
-              </button>
-            )}
-            {(row.kind === "activity" || row.kind === "school") && row.activityId && (
-              <button
-                type="button"
-                className="day-card-done"
-                onClick={() => setCancelOpen(true)}
-              >
-                Cancel
-              </button>
-            )}
+        <button
+          type="button"
+          className="day-card-open"
+          aria-label={`${title} details`}
+          onClick={() => detail.openItem(dateKey, row.id)}
+        >
+          <div className="day-card-inner">
+            <TypeIcon
+              kind={conflict ? "conflict" : visual.kind}
+              icon={glyphIcon(conflict ? "alert-triangle" : visual.glyph)}
+            />
+            <div className="day-card-body">
+              {row.kind === "study" && (task?.type === "test" || task?.type === "quiz") && !row.compactCompleted && (
+                <p className="day-card-badge">{task.type === "quiz" ? "Quiz" : "Test"}</p>
+              )}
+              <p className="day-card-title">{row.compactCompleted ? `Completed · ${title.replace(/^Completed · /, "")}` : title}</p>
+              {time && !row.compactCompleted ? <p className="day-card-time">{time}</p> : null}
+              {!row.compactCompleted && (
+                <p className="day-card-meta">{scheduleTypeLine(typeLabel, minutes, Boolean(time), conflict)}</p>
+              )}
+            </div>
           </div>
-        </div>
+        </button>
+        {row.kind === "study" && row.sessionId && (
+          <button
+            type="button"
+            className="day-card-done"
+            aria-label={done ? `Mark ${title} not done` : `Mark ${title} done`}
+            aria-pressed={done}
+            onClick={(event) => {
+              event.stopPropagation();
+              clickSessionDone(row.sessionId!);
+            }}
+          >
+            <span className={`round-check ${done ? "on" : ""}`} aria-hidden />
+            {done ? "Undo" : "Done"}
+          </button>
+        )}
+        {(row.kind === "activity" || row.kind === "school") && row.activityId && (
+          <button
+            type="button"
+            className="day-card-done"
+            onClick={(event) => {
+              event.stopPropagation();
+              setCancelOpen(true);
+            }}
+          >
+            Cancel
+          </button>
+        )}
       </div>
       {cancelOpen && row.activityId ? (
         <CancelActivityDialog
@@ -138,14 +154,17 @@ export function DayColumn({
   today = false,
   onSelect,
   size = "week",
+  openDayOnHeader = true,
 }: {
   day: Date;
   selected?: boolean;
   today?: boolean;
   onSelect?: () => void;
   size?: "week" | "day";
+  openDayOnHeader?: boolean;
 }) {
   const { state } = useStore();
+  const detail = useScheduleDetail();
   const now = new Date();
   const schedule = scheduleForWeekPanel(state, day, now);
   const overlaps = listDayOverlaps(toISODate(day), state);
@@ -157,8 +176,16 @@ export function DayColumn({
       className={`day-col ${size} ${today ? "today" : ""} ${selected ? "selected" : ""}`}
     >
       <header className="day-col-head">
-        {onSelect ? (
-          <button type="button" className="day-col-select" onClick={onSelect}>
+        {openDayOnHeader || onSelect ? (
+          <button
+            type="button"
+            className="day-col-select"
+            aria-label={`${formatWeekday(day)} ${day.getDate()} full list`}
+            onClick={() => {
+              onSelect?.();
+              if (openDayOnHeader) detail.openDay(toISODate(day));
+            }}
+          >
             <ColumnHead day={day} freeMinutes={schedule.freeMinutes} />
           </button>
         ) : (

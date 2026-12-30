@@ -51,7 +51,10 @@ export function WeekBoard() {
     <div className="space-y-4">
       <ScheduleRangeNav />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-lg">{weekTitle(monday, now)}</p>
+        <div>
+          <p className="text-lg">{weekTitle(monday, now)}</p>
+          <p className="week-tap-hint">Tap a day or task</p>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"

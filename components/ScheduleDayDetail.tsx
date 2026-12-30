@@ -29,7 +29,7 @@ export function ScheduleDayDetail({
           overlap)
         </p>
       ))}
-      <DayColumn day={day} today={today} size="day" />
+      <DayColumn day={day} today={today} size="day" openDayOnHeader={false} />
     </div>
   );
 }

@@ -15,6 +15,8 @@ import {
   IconWeek,
 } from "@/components/Icons";
 import { CompleteTaskPrompt } from "@/components/CompleteTaskPrompt";
+import { ScheduleDetailHost } from "@/components/ScheduleDetailDialog";
+import { ScheduleDetailState } from "@/components/scheduleDetailContext";
 import { SessionDonePrompt } from "@/components/SessionDonePrompt";
 import { UndoToast } from "@/components/UndoToast";
 import { useVoiceUi, VoiceUiProvider } from "@/components/VoiceAssistant";
@@ -84,7 +86,10 @@ function pageCopy(pathname: string, name: string, search: URLSearchParams, ready
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <VoiceUiProvider>
-      <AppShellBody>{children}</AppShellBody>
+      <ScheduleDetailState>
+        <AppShellBody>{children}</AppShellBody>
+        <ScheduleDetailHost />
+      </ScheduleDetailState>
     </VoiceUiProvider>
   );
 }
