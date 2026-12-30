@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { DayColumnsView } from "@/components/DayColumnsView";
 import { OverflowFix } from "@/components/OverflowFix";
+import { InvertedTimesBanner } from "@/components/InvertedTimesBanner";
 import { overflowList } from "@/lib/overflow";
 import type { DayColumn } from "@/lib/plan";
 import { useStore } from "@/lib/store";
@@ -65,6 +66,8 @@ export function SchedulePage({
           <strong>Generate plan</strong> to fill homework into free time.
         </section>
       )}
+
+      <InvertedTimesBanner />
 
       {overflows.length > 0 && (
         <section className="space-y-2">

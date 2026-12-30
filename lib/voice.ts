@@ -1,4 +1,5 @@
 import { isDueDateTimePast, isPastDue, PAST_DUE_VOICE_MESSAGE } from "./due";
+import { END_AFTER_START_VOICE_MESSAGE, eventEndIsAfterStart } from "./eventTimes";
 import { duplicateTaskMessage, findDuplicateTask } from "./duplicateTask";
 import { formatClockRange } from "./format";
 import {
@@ -155,7 +156,7 @@ export function interpretVoice(
   }
 
   const event = parseAddEvent(text, now);
-  if (event) return event;
+  if (event) return rejectInvertedEventIntent(event);
 
   return {
     kind: "clarify",
@@ -174,6 +175,12 @@ export function shouldSkipVoiceModel(intent: VoiceIntent, text: string): boolean
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length <= 2) return true;
   return /I didn't catch that\. Try "What's due this week\?"/.test(intent.reply);
+}
+
+export function rejectInvertedEventIntent(intent: VoiceIntent): VoiceIntent {
+  if (intent.kind !== "add_event") return intent;
+  if (eventEndIsAfterStart(intent.event.startTime, intent.event.endTime)) return intent;
+  return { kind: "clarify", reply: END_AFTER_START_VOICE_MESSAGE };
 }
 
 export function rejectPastDueIntent(intent: VoiceIntent, now = new Date()): VoiceIntent {
@@ -213,6 +220,7 @@ Rules:
 - what's due on a Monday / on Friday / on Wednesday: list incomplete tasks whose due date falls on that weekday.
 - set_due to change an existing assignment's due date. Match taskTitle to a task above.
 - add_event for calendar activities/practices/games/appointments with a time.
+- If endTime is the same as or earlier than startTime, kind=clarify and reply exactly: End time must be after start time. What time does it start and end?
 - add_task for homework, quizzes, tests, essays, projects with a due date.
 - If information is missing, kind=clarify.
 - daysOfWeek Sunday=0. Prefer specificDate for today/tomorrow/this Tuesday.
@@ -233,7 +241,7 @@ export function intentFromModel(raw: string, fallback: VoiceIntent, now = new Da
     const reply = (parsed.reply || "").trim();
     if (parsed.kind === "add_event" && parsed.event?.title && parsed.event.startTime && parsed.event.endTime) {
       const category = asCategory(parsed.event.category);
-      return {
+      return rejectInvertedEventIntent({
         kind: "add_event",
         reply: reply || `Added ${parsed.event.title}.`,
         event: {
@@ -249,7 +257,7 @@ export function intentFromModel(raw: string, fallback: VoiceIntent, now = new Da
           travelMinutesBefore: Number(parsed.event.travelMinutesBefore) || (category === "sports" ? 15 : 0),
           travelMinutesAfter: 0,
         },
-      };
+      });
     }
     if (parsed.kind === "add_task" && parsed.task?.title && parsed.task.dueAt) {
       const type = asTaskType(parsed.task.type);

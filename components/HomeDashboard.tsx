@@ -13,6 +13,7 @@ import {
   weekTaskStats,
 } from "@/lib/overview";
 import { OverflowFix } from "@/components/OverflowFix";
+import { InvertedTimesBanner } from "@/components/InvertedTimesBanner";
 import { overflowList } from "@/lib/overflow";
 import { listDayOverlaps, scheduleForHome } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
@@ -80,6 +81,8 @@ export function HomeDashboard() {
           <p className="hint">{streak > 0 ? "Keep the quiet rhythm." : "Start with one block tonight."}</p>
         </article>
       </section>
+
+      <InvertedTimesBanner />
 
       {(overflows.length > 0 || otherWarnings.length > 0) && (
         <section className="space-y-2">

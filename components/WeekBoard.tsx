@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { DayColumn } from "@/components/DayColumn";
 import { ScheduleRangeNav } from "@/components/ScheduleRangeNav";
 import { OverflowFix } from "@/components/OverflowFix";
+import { InvertedTimesBanner } from "@/components/InvertedTimesBanner";
 import { overflowList } from "@/lib/overflow";
 import { weekDays, weekStudyWindows } from "@/lib/overview";
 import { useStore } from "@/lib/store";
@@ -78,6 +79,8 @@ export function WeekBoard() {
           </button>
         </div>
       </div>
+
+      <InvertedTimesBanner />
 
       {overflows.map((item) => {
         const task = state.tasks.find((row) => row.id === item.taskId);

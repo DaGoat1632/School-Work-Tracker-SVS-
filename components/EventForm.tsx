@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ActivityTypeNav } from "@/components/ActivityTypeNav";
 import { EVENT_CATEGORIES } from "@/lib/labels";
 import { activityTimeConflicts } from "@/lib/displaceStudy";
+import { END_AFTER_START_MESSAGE, eventEndIsAfterStart } from "@/lib/eventTimes";
 import { detectTimeConflicts, formatConflictMessage } from "@/lib/planning";
 import { useStore } from "@/lib/store";
 import { DayChips } from "@/components/DayChips";
@@ -100,6 +101,8 @@ export function EventForm({
     [draft, state.events, state.studySessions, taskTitles, title],
   );
 
+  const endInvalid = !eventEndIsAfterStart(startTime, endTime);
+
   function toggleDay(day: number) {
     setDaysOfWeek((current) =>
       current.includes(day)
@@ -109,6 +112,7 @@ export function EventForm({
   }
 
   function save() {
+    if (endInvalid || !title.trim()) return;
     const { id: _id, ...fields } = draft;
     if (event) {
       updateEvent(event.id, fields);
@@ -126,7 +130,7 @@ export function EventForm({
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim()) return;
+    if (endInvalid || !title.trim()) return;
     const hits = activityTimeConflicts(
       detectTimeConflicts(draft, state.events, state.studySessions, new Date(), taskTitles),
       draft.id,
@@ -166,7 +170,7 @@ export function EventForm({
                 >
                   Edit time
                 </button>
-                <button type="button" className="btn work" onClick={save}>
+                <button type="button" className="btn work" onClick={save} disabled={endInvalid}>
                   Keep anyway
                 </button>
               </div>
@@ -217,14 +221,16 @@ export function EventForm({
               required
             />
           </label>
-          <label className="field">
+          <label className={`field ${endInvalid ? "invalid" : ""}`}>
             Ends
             <input
               type="time"
               value={endTime}
               onChange={(event) => setEndTime(event.target.value)}
               required
+              aria-invalid={endInvalid}
             />
+            {endInvalid ? <p className="due-error">{END_AFTER_START_MESSAGE}</p> : null}
           </label>
           <label className="field" style={{ gridColumn: "1 / -1" }}>
             Location
@@ -253,7 +259,7 @@ export function EventForm({
           </div>
         )}
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button className="btn" type="submit">
+          <button className="btn" type="submit" disabled={endInvalid}>
             {editing ? "Save changes" : "Save"}
           </button>
           {editing && onCancel ? (
