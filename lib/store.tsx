@@ -693,7 +693,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               grokVoice: allowGrokVoice(merged.grokVoice),
             },
           };
-          return current.planReady ? runPlan(next) : next;
+          const replanLimits =
+            patch.noWorkAfter != null ||
+            patch.wakeTime != null ||
+            patch.sleepTime != null ||
+            patch.maxWeeknightMinutes != null ||
+            patch.maxWeekendMinutes != null;
+          return current.planReady || replanLimits ? runPlan(next) : next;
         });
       },
       markBlock: (blockId, status, completedMinutes) => {

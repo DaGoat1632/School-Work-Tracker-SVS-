@@ -79,7 +79,7 @@ TASK:
     Include testDayTip: one subject-specific tip for test day.`
       : ""
   }
-  ${soon ? "This is due very soon. Put one session in the longest evening window (prefer 7:00 PM–10:00 PM). Do not use a leftover 15-minute slot if a longer evening gap exists." : ""}
+  ${soon ? "This is due very soon. Put one session in the longest evening window before No work after. Do not use a leftover 15-minute slot if a longer evening gap exists." : ""}
 
 FREE TIME AVAILABLE BEFORE DUE DATE:
 ${windows}
@@ -89,7 +89,7 @@ RULES FOR THE PLAN:
   Each study session = 15 to 90 minutes. Never more than 90 min in one sitting.
   If hours needed is 45 minutes or less, make exactly one session of that length.
   ${split && totalMinutes > 45 ? "Space sessions across different days when possible." : "Do not split — one sitting only, within the hours needed (cap 90 minutes)."}
-  Prefer 7:00 PM–10:00 PM when that time is free. Do not schedule at 9:45 PM if 7:00 PM is open.
+  Prefer evening time that is still before No work after. Do not schedule at the last minutes of the night if an earlier evening gap is open.
   Leave at least one free evening before due date when other days exist.
   If not enough free time, warn the student clearly.
   Keep focus instructions specific and actionable.

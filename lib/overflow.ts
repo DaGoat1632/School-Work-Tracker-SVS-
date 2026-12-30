@@ -1,9 +1,9 @@
 import { isPastDue } from "./due";
 import { dayWorkCap, remainingDayBudget } from "./dayBudget";
 import { formatClock } from "./format";
-import { getFreeWindows } from "./freeWindows";
+import { getFreeWindows, noWorkAfterMin } from "./freeWindows";
 import { sessionHoldsTime, unscheduledMinutes } from "./studySessions";
-import { formatWeekday, minutesFromMidnight, parseISODate, startOfDay, toISODate } from "./time";
+import { formatWeekday, parseISODate, startOfDay, toISODate } from "./time";
 import type { AppState, Task, Warning } from "./types";
 
 export type OverflowWarning = {
@@ -101,8 +101,9 @@ function clockOpenOnDay(task: Task, state: AppState, dateKey: string, now: Date)
     toDate: due,
     busySessions: (state.studySessions ?? []).filter((session) => sessionHoldsTime(session)),
     dueEndMin: due.getHours() * 60 + due.getMinutes(),
+    noWorkAfterMin: noWorkAfterMin(state.preferences.noWorkAfter),
   }).filter((window) => window.dateKey === dateKey);
-  const noWork = minutesFromMidnight(state.preferences.noWorkAfter);
+  const noWork = noWorkAfterMin(state.preferences.noWorkAfter);
   return windows.reduce((sum, window) => {
     const end = Math.min(window.endMin, noWork);
     return sum + Math.max(0, end - window.startMin);

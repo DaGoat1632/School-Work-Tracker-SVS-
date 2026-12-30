@@ -463,7 +463,7 @@ export function recommendWindow(
   state: AppState,
   day: Date,
 ): { start: number; end: number } {
-  const latest = Math.min(workWindow(state).end, 21 * 60);
+  const latest = workWindow(state).end;
   if (!isWeekend(day)) {
     const start = schoolDayEnd(state, day) ?? 15 * 60 + 10;
     return { start, end: Math.max(start + 20, latest) };
@@ -1810,7 +1810,7 @@ export function getTodayActionPlan(state: AppState, now = new Date()): FreeBlock
     slot,
     headline:
       evening.startMin >= 17 * 60
-        ? `${FREE_TODAY_HEADING} ${clockRange(evening.startMin, coach.leftover?.endMin ?? Math.max(evening.endMin, 21 * 60))}`
+        ? `${FREE_TODAY_HEADING} ${clockRange(evening.startMin, coach.leftover?.endMin ?? evening.endMin)}`
         : describeWhen(slot, now),
     sizeLabel: `${formatDuration(coach.workMinutes)} planned work · ${formatDuration(coach.freeMinutes)} free`,
     uses,

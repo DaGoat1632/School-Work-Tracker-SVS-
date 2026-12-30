@@ -1,7 +1,7 @@
 import { formatClock, toTimeInput } from "./format";
 import { addDays, formatWeekdayLong, isWeekend, minutesFromMidnight, startOfDay, toISODate, weekday } from "./time";
 import { eventBusySpan, eventsOnDaySorted } from "./travel";
-import type { FixedEvent, StudySession } from "./types";
+import { DEFAULT_PREFERENCES, type FixedEvent, type StudySession } from "./types";
 
 export type FreeWindow = {
   day: string;
@@ -15,9 +15,12 @@ export type FreeWindow = {
   budgetMin?: number;
 };
 
-export const EVENING_END = 21 * 60 + 30;
 export const STUDY_EVENING = 19 * 60;
 const WEEKEND_DAY_START = 9 * 60;
+
+export function noWorkAfterMin(noWorkAfter?: string): number {
+  return minutesFromMidnight(noWorkAfter || DEFAULT_PREFERENCES.noWorkAfter);
+}
 
 function hoursLabel(minutes: number): number {
   return Math.round((Math.max(0, minutes) / 60) * 10) / 10;
@@ -58,7 +61,7 @@ function gapsInDay(
 }
 
 function eveningOverlap(window: { startMin: number; endMin: number }) {
-  return Math.min(window.endMin, EVENING_END) - Math.max(window.startMin, STUDY_EVENING);
+  return window.endMin - Math.max(window.startMin, STUDY_EVENING);
 }
 
 export function isWeekendWindow(window: { day?: string }) {
@@ -89,11 +92,13 @@ export function getFreeWindows(input: {
   busySessions?: Pick<StudySession, "dateKey" | "startMin" | "endMin">[];
   excludeDateKeys?: string[];
   dueEndMin?: number;
+  noWorkAfterMin?: number;
 }): FreeWindow[] {
   const start = startOfDay(input.fromDate);
   const end = startOfDay(input.toDate);
   const windows: FreeWindow[] = [];
   const skip = new Set(input.excludeDateKeys ?? []);
+  const workEnd = input.noWorkAfterMin ?? noWorkAfterMin();
 
   for (let cursor = new Date(start); cursor <= end; cursor = addDays(cursor, 1)) {
     const dateKey = toISODate(cursor);
@@ -102,8 +107,8 @@ export function getFreeWindows(input: {
     const lastDay = dateKey === toISODate(end);
     const eveningEnd =
       lastDay && input.dueEndMin != null
-        ? Math.min(EVENING_END, input.dueEndMin)
-        : EVENING_END;
+        ? Math.min(workEnd, input.dueEndMin)
+        : workEnd;
 
     const dayEvents = eventsOnDaySorted(input.events, cursor);
     const school = dayEvents.filter((event) => event.category === "school");
