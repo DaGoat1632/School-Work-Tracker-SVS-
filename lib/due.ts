@@ -1,5 +1,6 @@
 import { hoursLeftLabel } from "./format";
 import type { AiPlanSession, AppState, StudySession } from "./types";
+import { parseDueDate } from "./wallClock";
 
 function clockToMin(text: string): number {
   const raw = text.trim();
@@ -23,18 +24,18 @@ export const PAST_DUE_INPUT_MESSAGE =
 export const PAST_DUE_VOICE_MESSAGE = `${PAST_DUE_INPUT_MESSAGE} What day should it be due?`;
 
 export function isPastDue(dueAt: string, now = new Date()): boolean {
-  return new Date(dueAt).getTime() < now.getTime();
+  return parseDueDate(dueAt).getTime() < now.getTime();
 }
 
 /** Date and time together, in local time. Earlier today counts as past. */
 export function isDueDateTimePast(dueAt: string, now = new Date()): boolean {
-  const due = new Date(dueAt);
+  const due = parseDueDate(dueAt);
   if (Number.isNaN(due.getTime())) return true;
   return due.getTime() <= now.getTime();
 }
 
 function dueMinute(dueAt: string): number {
-  const due = new Date(dueAt);
+  const due = parseDueDate(dueAt);
   if (Number.isNaN(due.getTime())) return Number.NaN;
   return Math.floor(due.getTime() / 60_000);
 }
@@ -103,7 +104,7 @@ export function sessionEndsAfterDue(
 ): boolean {
   const end = sessionEndMs(session);
   if (end == null) return true;
-  return end > new Date(dueAt).getTime();
+  return end > parseDueDate(dueAt).getTime();
 }
 
 export function sessionIsInFuture(
@@ -132,7 +133,7 @@ export function dropInvalidStudySessions(state: AppState, now = new Date()): App
 }
 
 export function pastDueDateLabel(dueAt: string): string {
-  return new Date(dueAt).toLocaleDateString([], { month: "short", day: "numeric" });
+  return parseDueDate(dueAt).toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 export function hoursNeededLabel(remaining: number, estimated: number, completed: number): string {

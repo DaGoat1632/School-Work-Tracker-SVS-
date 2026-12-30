@@ -1,11 +1,12 @@
 import { DEFAULT_PREFERENCES } from "./types";
 import type { AppState, FixedEvent, Task } from "./types";
 import { addDays, combineDateAndTime, startOfDay } from "./time";
+import { WALL_CLOCK_VERSION, wallFromDate } from "./wallClock";
 
 const SEED_CREATED_AT = "2026-09-01T16:00:00.000Z";
 
 export function dueOnSep25(time: string): string {
-  return combineDateAndTime(new Date(2026, 8, 25), time).toISOString();
+  return wallFromDate(combineDateAndTime(new Date(2026, 8, 25), time));
 }
 
 export function createSeedState(): AppState {
@@ -51,7 +52,7 @@ export function createSeedState(): AppState {
       title: "History essay draft",
       className: "US History",
       type: "project",
-      dueAt: combineDateAndTime(addDays(startOfDay(new Date(2026, 11, 22)), 7), "23:59").toISOString(),
+      dueAt: wallFromDate(combineDateAndTime(addDays(startOfDay(new Date(2026, 11, 22)), 7), "23:59")),
       estimatedMinutes: 240,
       remainingMinutes: 240,
       difficulty: "hard",
@@ -104,5 +105,6 @@ export function createSeedState(): AppState {
     completePromptTaskId: null,
     sessionDonePromptId: null,
     extraStudyMinutesByDate: {},
+    wallClockVersion: WALL_CLOCK_VERSION,
   };
 }

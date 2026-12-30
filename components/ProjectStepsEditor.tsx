@@ -3,12 +3,10 @@
 import { uid } from "@/lib/time";
 import { alignStepMinutes, clampStepsBeforeDue } from "@/lib/projectSteps";
 import type { ProjectStep } from "@/lib/types";
+import { toDateTimeLocalValue, toWallDateTime } from "@/lib/wallClock";
 
 function toDateTimeLocal(iso: string): string {
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) return "";
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return toDateTimeLocalValue(iso);
 }
 
 export function ProjectStepsEditor({
@@ -61,7 +59,7 @@ export function ProjectStepsEditor({
                   clampStepsBeforeDue(
                     steps.map((item) =>
                       item.id === step.id
-                        ? { ...item, dueAt: new Date(event.target.value).toISOString() }
+                        ? { ...item, dueAt: toWallDateTime(event.target.value) }
                         : item,
                     ),
                     dueAt,

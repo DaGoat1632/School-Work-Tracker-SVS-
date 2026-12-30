@@ -21,6 +21,7 @@ import { useStore } from "@/lib/store";
 import type { NoTimeReason } from "@/lib/placeStudyPlan";
 import { alignStepMinutes, clampStepsBeforeDue, suggestProjectSteps } from "@/lib/projectSteps";
 import type { AiStudyPlan, Difficulty, ProjectStep, Task, TaskPriority, TaskType } from "@/lib/types";
+import { toWallDateTime } from "@/lib/wallClock";
 
 type SavePhase = "idle" | "saving" | "planning";
 type AfterSave =
@@ -98,7 +99,7 @@ export function TaskForm() {
 
   useEffect(() => {
     if (type !== "project" || !dueAt) return;
-    const dueIso = new Date(dueAt).toISOString();
+    const dueIso = toWallDateTime(dueAt);
     if (!Number.isFinite(new Date(dueIso).getTime())) return;
     if (!stepsTouched.current) {
       setSteps(
@@ -216,7 +217,7 @@ export function TaskForm() {
 
     const exam = isExamType(type) || /\b(test|quiz|exam)\b/i.test(title);
     const minutes = Number.isFinite(estimatedMinutes) ? Math.max(10, estimatedMinutes) : exam ? 120 : 45;
-    const dueIso = new Date(dueAt).toISOString();
+    const dueIso = toWallDateTime(dueAt);
     const split = exam ? true : canSplit;
     const pending: PendingTask = {
       title: title.trim(),
@@ -362,7 +363,7 @@ export function TaskForm() {
           <div className="mt-5">
             <ProjectStepsEditor
               steps={steps}
-              dueAt={new Date(dueAt).toISOString()}
+              dueAt={toWallDateTime(dueAt)}
               totalMinutes={estimatedMinutes || 120}
               onChange={(next) => {
                 stepsTouched.current = true;

@@ -27,6 +27,7 @@ import {
   weekday,
 } from "./time";
 import type { AppState, EventCategory, FixedEvent, Task, TaskType } from "./types";
+import { parseDueDate, toWallDateTime, wallFromDate } from "./wallClock";
 
 export type VoiceEventDraft = Omit<FixedEvent, "id">;
 export type VoiceTaskDraft = Omit<
@@ -267,7 +268,7 @@ export function intentFromModel(raw: string, fallback: VoiceIntent, now = new Da
             title: String(parsed.task.title).trim(),
             className: String(parsed.task.className || ""),
             type,
-            dueAt: new Date(parsed.task.dueAt).toISOString(),
+            dueAt: toWallDateTime(parsed.task.dueAt),
             estimatedMinutes: Math.max(10, Number(parsed.task.estimatedMinutes) || (type === "test" || type === "quiz" ? 120 : 45)),
             difficulty: parsed.task.difficulty === "easy" || parsed.task.difficulty === "hard" ? parsed.task.difficulty : "medium",
             priority: parsed.task.priority === "low" || parsed.task.priority === "high" ? parsed.task.priority : "medium",
@@ -283,7 +284,7 @@ export function intentFromModel(raw: string, fallback: VoiceIntent, now = new Da
           kind: "set_due",
           reply: reply || `Updated ${parsed.setDue.taskTitle}.`,
           taskId: parsed.setDue.taskTitle,
-          dueAt: new Date(parsed.setDue.dueAt).toISOString(),
+          dueAt: toWallDateTime(parsed.setDue.dueAt),
         },
         now,
       );
@@ -427,7 +428,7 @@ function isDueListQuestion(text: string): boolean {
 }
 
 function speakDue(iso: string, now: Date): string {
-  const date = new Date(iso);
+  const date = parseDueDate(iso);
   return `${formatDayLabel(date, now)} ${formatTime(date)}`;
 }
 
@@ -576,7 +577,7 @@ function parseSetDue(text: string, state: AppState, now: Date): VoiceIntent | nu
         : "Which assignment should I change the due date for?",
     };
   }
-  const dueAt = combineDateAndTime(due.day, due.time).toISOString();
+  const dueAt = wallFromDate(combineDateAndTime(due.day, due.time));
   return {
     kind: "set_due",
     taskId: task.id,
@@ -619,7 +620,7 @@ function parseAddTask(text: string, now: Date): VoiceIntent | null {
   if (!title) {
     return { kind: "clarify", reply: "What should I call this homework?" };
   }
-  const dueAt = combineDateAndTime(due.day, due.time).toISOString();
+  const dueAt = wallFromDate(combineDateAndTime(due.day, due.time));
   return {
     kind: "add_task",
     reply: `Got it — ${title}, due ${speakDueFriendly(dueAt, now)}.`,

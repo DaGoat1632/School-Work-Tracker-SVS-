@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HydrateGate } from "@/components/HydrateGate";
 import { HomeworkSessionList } from "@/components/HomeworkSessionList";
 import { MoveDuePanel } from "@/components/MoveDuePanel";
@@ -33,6 +33,7 @@ import { planHoursForTask } from "@/lib/requestStudyPlan";
 import { useStore } from "@/lib/store";
 import { formatDue } from "@/lib/time";
 import type { Difficulty, ProjectStep, StudySession, Task, TaskPriority } from "@/lib/types";
+import { toDateTimeLocalValue, toWallDateTime } from "@/lib/wallClock";
 import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 const HOUR_OPTIONS = [
@@ -61,9 +62,7 @@ function selectedHourMinutes(minutes: number): number {
 }
 
 function toDateTimeLocal(iso: string): string {
-  const date = new Date(iso);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return toDateTimeLocalValue(iso);
 }
 
 function IconEdit() {
@@ -120,7 +119,7 @@ function TaskEditForm({
   task: Task;
   focusField?: string | null;
   onCancel: () => void;
-  onSave: (patch: Partial<Task>) => void;
+  onSave: (patch: Partial<Task>, base: Task) => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const [className, setClassName] = useState(task.className);
@@ -130,11 +129,12 @@ function TaskEditForm({
   const [difficulty, setDifficulty] = useState<Difficulty>(task.difficulty);
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
   const [steps, setSteps] = useState<ProjectStep[]>(task.steps ?? []);
+  const baseTask = useRef(task);
   const editingSteps = isProjectTask(task) || steps.length > 0;
 
   const dueUnchanged = toDateTimeLocal(task.dueAt) === dueAt;
   const dueInvalid = Boolean(dueAt) && isDueDateTimePast(dueAt) && !dueUnchanged;
-  const dueIso = dueAt ? new Date(dueAt).toISOString() : task.dueAt;
+  const dueIso = dueAt ? toWallDateTime(dueAt) : task.dueAt;
   const stepMinutes = steps.reduce((sum, step) => sum + (step.estimatedMinutes || 0), 0);
 
   useEffect(() => {
@@ -166,7 +166,7 @@ function TaskEditForm({
       ...(nextSteps && (nextSteps.length > 0 || (task.steps?.length ?? 0) > 0)
         ? { steps: nextSteps }
         : {}),
-    });
+    }, baseTask.current);
   }
 
   return (
@@ -305,7 +305,7 @@ function TaskCard({
   onViewPlan: () => void;
   onEdit: () => void;
   onCancelEdit: () => void;
-  onSave: (patch: Partial<Task>) => void;
+  onSave: (patch: Partial<Task>, base: Task) => void;
   onAskRemove: () => void;
   onMoveDue: () => void;
   onCancelMove: () => void;
@@ -546,13 +546,13 @@ function HomeworkPageBody() {
           setEditingId(null);
           setEditField(null);
         }}
-        onSave={(patch) => {
+        onSave={(patch, base) => {
           const needsPlan =
             Boolean(patch.dueAt && patch.dueAt !== task.dueAt) ||
             Boolean(
               patch.estimatedMinutes != null && patch.estimatedMinutes !== task.estimatedMinutes,
             );
-          updateTask(task.id, patch);
+          if (!updateTask(task.id, patch, base)) return;
           setEditingId(null);
           setEditField(null);
           if (needsPlan && !task.steps?.length && !patch.steps?.length) {

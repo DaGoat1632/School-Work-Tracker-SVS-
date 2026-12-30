@@ -15,6 +15,9 @@ import {
   IconWeek,
 } from "@/components/Icons";
 import { CompleteTaskPrompt } from "@/components/CompleteTaskPrompt";
+import { OfflineBanner } from "@/components/OfflineBanner";
+import { TabConflictDialog } from "@/components/TabConflictDialog";
+import { WallClockConvertDialog } from "@/components/WallClockConvertDialog";
 import { ScheduleDetailHost } from "@/components/ScheduleDetailDialog";
 import { ScheduleDetailState } from "@/components/scheduleDetailContext";
 import { SessionDonePrompt } from "@/components/SessionDonePrompt";
@@ -183,6 +186,7 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <div className="main">
+          {hydrated ? <OfflineBanner /> : null}
           <ClientErrorBoundary>{children}</ClientErrorBoundary>
         </div>
         {hydrated ? (
@@ -190,6 +194,8 @@ function AppShellBody({ children }: { children: React.ReactNode }) {
             <CompleteTaskPrompt />
             <SessionDonePrompt />
             <UndoToast />
+            <TabConflictDialog />
+            <WallClockConvertDialog />
           </>
         ) : null}
       </div>

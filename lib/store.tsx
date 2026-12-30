@@ -46,6 +46,35 @@ import { cloneAppState, homeworkMovedToast } from "./displaceStudy";
 import { skipEventDate } from "./eventDays";
 import { eventEndIsAfterStart } from "./eventTimes";
 import { applyExtraStudy, applyOverflowRemind } from "./overflow";
+import {
+  parseStoredState,
+  readStoredRaw,
+  SAVE_FAIL_MESSAGE,
+  STORAGE_KEY,
+  storedEquals,
+  SYNC_CHANNEL,
+  writeBackup,
+  writeStoredState,
+} from "./persist";
+import {
+  deletedEventIds,
+  deletedTaskIds,
+  dropTombstoned,
+  eventWasEditedElsewhere,
+  itemMissingAfterDelete,
+  keepConflictItem,
+  mergeUndoSnapshot,
+  taskWasEditedElsewhere,
+  withDeletedEvent,
+  withDeletedTask,
+  type ItemConflict,
+} from "./tabSync";
+import {
+  applyWallClockConversion,
+  listWallClockChanges,
+  needsWallClockConversion,
+  type WallChange,
+} from "./wallClock";
 import { DEFAULT_PREFERENCES } from "./types";
 import type {
   AiStudyPlan,
@@ -57,23 +86,6 @@ import type {
   Task,
 } from "./types";
 
-const EMPTY_STATE: AppState = {
-  preferences: DEFAULT_PREFERENCES,
-  events: [],
-  tasks: [],
-  blocks: [],
-  studySessions: [],
-  warnings: [],
-  lastPlannedAt: null,
-  planReady: false,
-  dismissedNotificationIds: [],
-  dismissedCompletePromptIds: [],
-  completePromptTaskId: null,
-  sessionDonePromptId: null,
-  extraStudyMinutesByDate: {},
-};
-
-const STORAGE_KEY = "stride-student-planner-v2";
 const REMOVE_UNDO_MS = 10_000;
 
 const DROP_TASK_TITLES = new Set([
@@ -125,7 +137,7 @@ type StoreValue = {
   addTask: (
     input: Omit<Task, "id" | "createdAt" | "remainingMinutes" | "completed">,
   ) => string;
-  updateTask: (id: string, patch: Partial<Task>) => void;
+  updateTask: (id: string, patch: Partial<Task>, base?: Task) => boolean;
   toggleProjectStep: (taskId: string, stepId: string) => void;
   removeTask: (id: string) => void;
   saveAiPlan: (taskId: string, plan: AiStudyPlan) => void;
@@ -135,8 +147,8 @@ type StoreValue = {
   clickSessionDone: (sessionId: string) => void;
   completeAllTaskSessions: (taskId: string) => void;
   dismissSessionDonePrompt: () => void;
-  addEvent: (input: Omit<FixedEvent, "id">) => void;
-  updateEvent: (id: string, patch: Partial<FixedEvent>) => void;
+  addEvent: (input: Omit<FixedEvent, "id">) => boolean;
+  updateEvent: (id: string, patch: Partial<FixedEvent>, base?: FixedEvent) => boolean;
   removeEvent: (id: string) => void;
   cancelEventDay: (id: string, dateKey: string) => void;
   updatePreferences: (patch: Partial<Preferences>) => void;
@@ -157,6 +169,13 @@ type StoreValue = {
   remindOverflowRest: (taskId: string) => void;
   undoToast: string | null;
   undo: () => void;
+  saveError: string | null;
+  retrySave: () => void;
+  conflict: ItemConflict | null;
+  keepConflict: (which: "thisTab" | "otherTab") => void;
+  wallChanges: WallChange[] | null;
+  convertWallClock: () => void;
+  skipWallConvert: () => void;
 };
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -251,10 +270,11 @@ function withSchoolHours(state: AppState): AppState {
 function loadState(): AppState {
   const seed = createSeedState();
   if (typeof window === "undefined") return seed;
-  const raw = window.localStorage.getItem(STORAGE_KEY);
+  const raw = readStoredRaw();
   if (!raw) return seed;
   try {
-    const parsed = JSON.parse(raw) as AppState;
+    const parsed = parseStoredState(raw);
+    if (!parsed) return seed;
     const merged: AppState = {
       ...seed,
       ...parsed,
@@ -278,6 +298,9 @@ function loadState(): AppState {
       completePromptTaskId: parsed.completePromptTaskId ?? null,
       sessionDonePromptId: null,
       extraStudyMinutesByDate: parsed.extraStudyMinutesByDate ?? {},
+      deletedTaskIds: parsed.deletedTaskIds ?? [],
+      deletedEventIds: parsed.deletedEventIds ?? [],
+      wallClockVersion: parsed.wallClockVersion,
       studySessions: (parsed.studySessions ?? []).map((session) => ({
         ...session,
         userId: session.userId || "local",
@@ -305,8 +328,7 @@ function loadState(): AppState {
       ),
     );
     const next = withSchoolHours(prepared.planReady ? runPlan(prepared) : repairSavedStudyPlan(prepared));
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    return next;
+    return dropTombstoned(next);
   } catch {
     return seed;
   }
@@ -316,9 +338,125 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(() => createSeedState());
   const [hydrated, setHydrated] = useState(false);
   const [undoToast, setUndoToast] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<ItemConflict | null>(null);
+  const [wallChanges, setWallChanges] = useState<WallChange[] | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const lastRecipe = useRef<((latest: AppState) => AppState) | null>(null);
+  const skipConflictRef = useRef(false);
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const removedSnapshot = useRef<{ task: Task; sessions: StudySession[] } | null>(null);
   const scheduleSnapshot = useRef<AppState | null>(null);
   const removeUndoTimer = useRef<number | null>(null);
+
+  function readLatest(): AppState {
+    const parsed = parseStoredState(readStoredRaw());
+    if (!parsed) return dropTombstoned(stateRef.current);
+    return dropTombstoned({
+      ...stateRef.current,
+      ...parsed,
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        ...parsed.preferences,
+      },
+      deletedTaskIds: parsed.deletedTaskIds ?? [],
+      deletedEventIds: parsed.deletedEventIds ?? [],
+    });
+  }
+
+  function broadcast() {
+    try {
+      syncChannelRef.current?.postMessage({ at: Date.now() });
+    } catch {
+      // Channel may be closed.
+    }
+  }
+
+  function applyRemote() {
+    const latest = readLatest();
+    stateRef.current = latest;
+    setState(latest);
+  }
+
+  function commit(
+    recipe: (latest: AppState) => AppState,
+    touch?: { kind: "task" | "event"; id: string; previous?: Task | FixedEvent },
+  ): boolean {
+    lastRecipe.current = recipe;
+    const memory = stateRef.current;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const latest = readLatest();
+      if (touch && !skipConflictRef.current) {
+        if (touch.kind === "task") {
+          const previous =
+            (touch.previous as Task | undefined) ?? memory.tasks.find((task) => task.id === touch.id);
+          const remote = latest.tasks.find((task) => task.id === touch.id);
+          const gone = itemMissingAfterDelete(
+            Boolean(previous),
+            Boolean(remote),
+            deletedTaskIds(latest).includes(touch.id),
+          );
+          if (gone) {
+            stateRef.current = latest;
+            setState(latest);
+            setConflict(null);
+            return true;
+          }
+          if (taskWasEditedElsewhere(previous, remote) && remote) {
+            const localBase: AppState = {
+              ...memory,
+              tasks: memory.tasks.map((task) => (task.id === touch.id && previous ? previous : task)),
+            };
+            const localItem = recipe(localBase).tasks.find((task) => task.id === touch.id);
+            if (localItem) {
+              setConflict({ kind: "task", id: touch.id, thisTab: localItem, otherTab: remote });
+              return false;
+            }
+          }
+        } else {
+          const previous =
+            (touch.previous as FixedEvent | undefined) ??
+            memory.events.find((event) => event.id === touch.id);
+          const remote = latest.events.find((event) => event.id === touch.id);
+          const gone = itemMissingAfterDelete(
+            Boolean(previous),
+            Boolean(remote),
+            deletedEventIds(latest).includes(touch.id),
+          );
+          if (gone) {
+            stateRef.current = latest;
+            setState(latest);
+            setConflict(null);
+            return true;
+          }
+          if (eventWasEditedElsewhere(previous, remote) && remote) {
+            const localItem = recipe(memory).events.find((event) => event.id === touch.id);
+            if (localItem) {
+              setConflict({ kind: "event", id: touch.id, thisTab: localItem, otherTab: remote });
+              return false;
+            }
+          }
+        }
+      }
+      const next = dropTombstoned(recipe(latest));
+      const written = writeStoredState(next);
+      if (!written.ok) {
+        setSaveError(written.message);
+        return false;
+      }
+      if (storedEquals(next, readStoredRaw())) {
+        setSaveError(null);
+        setConflict(null);
+        stateRef.current = next;
+        setState(next);
+        broadcast();
+        return true;
+      }
+    }
+    setSaveError(SAVE_FAIL_MESSAGE);
+    return false;
+  }
 
   function clearUndo() {
     if (removeUndoTimer.current != null) {
@@ -355,15 +493,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    setState(loadState());
+    const loaded = loadState();
+    setState(loaded);
+    if (needsWallClockConversion(loaded)) {
+      setWallChanges(listWallClockChanges(loaded));
+    }
     setHydrated(true);
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
-    if (state === EMPTY_STATE) return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [state, hydrated]);
+    function onStorage(event: StorageEvent) {
+      if (event.key && event.key !== STORAGE_KEY) return;
+      applyRemote();
+    }
+    window.addEventListener("storage", onStorage);
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel(SYNC_CHANNEL);
+      channel.onmessage = () => applyRemote();
+      syncChannelRef.current = channel;
+    } catch {
+      syncChannelRef.current = null;
+    }
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      channel?.close();
+      syncChannelRef.current = null;
+    };
+  }, [hydrated]);
 
   const value = useMemo<StoreValue>(
     () => ({
@@ -373,7 +531,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (isDueDateTimePast(input.dueAt)) return "";
         clearUndo();
         const id = uid();
-        setState((current) => {
+        const saved = commit((current) => {
+          if (current.tasks.some((task) => task.id === id)) return current;
           const task = {
             ...input,
             id,
@@ -400,10 +559,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           };
           return runPlan(task.steps?.length ? applyProjectStepPlan(next, id) : next);
         });
-        return id;
+        return saved ? id : "";
       },
-      updateTask: (id, patch) => {
-        setState((current) => {
+      updateTask: (id, patch, base) => {
+        return commit((current) => {
           const previous = current.tasks.find((task) => task.id === id);
           patch = omitBlockedDueAt(patch, previous?.dueAt);
           const dueChanged = Boolean(previous && patch.dueAt && patch.dueAt !== previous.dueAt);
@@ -458,10 +617,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               studySessions: sessions,
             }),
           );
-        });
+        }, { kind: "task", id, previous: base });
       },
       toggleProjectStep: (taskId, stepId) => {
-        setState((current) => runPlan(toggleProjectStepState(current, taskId, stepId)));
+        commit((current) => runPlan(toggleProjectStepState(current, taskId, stepId)));
       },
       removeTask: (id) => {
         const task = state.tasks.find((item) => item.id === id);
@@ -471,30 +630,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             state.studySessions.filter((session) => session.taskId === id),
           );
         }
-        setState((current) =>
-          runPlan({
-            ...current,
-            blocks: [],
-            warnings: [],
-            tasks: current.tasks.filter((item) => item.id !== id),
-            studySessions: current.studySessions.filter((session) => session.taskId !== id),
-          }),
+        commit((current) =>
+          runPlan(
+            withDeletedTask(
+              {
+                ...current,
+                blocks: [],
+                warnings: [],
+              },
+              id,
+            ),
+          ),
         );
       },
       undo: () => {
         const schedule = scheduleSnapshot.current;
         if (schedule) {
           clearUndo();
-          setState(schedule);
+          commit((current) => mergeUndoSnapshot(schedule, current));
           return;
         }
         const snapshot = removedSnapshot.current;
         if (!snapshot) return;
         clearUndo();
-        setState((current) => {
+        commit((current) => {
           if (current.tasks.some((task) => task.id === snapshot.task.id)) return current;
           return runPlan({
             ...current,
+            deletedTaskIds: (current.deletedTaskIds ?? []).filter((item) => item !== snapshot.task.id),
             blocks: [],
             warnings: [],
             tasks: [...current.tasks, snapshot.task],
@@ -503,7 +666,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       saveAiPlan: (taskId, plan) => {
-        setState((current) => {
+        commit((current) => {
           const task = current.tasks.find((item) => item.id === taskId);
           if (!task) return current;
           const placed = placedPlanForTask(current, task, plan);
@@ -530,7 +693,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       addPlanToSchedule: (taskId) => {
-        setState((current) => {
+        commit((current) => {
           const task = current.tasks.find((item) => item.id === taskId);
           if (!task?.aiPlan) return current;
           const placed = placedPlanForTask(current, task, task.aiPlan);
@@ -554,13 +717,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       allowExtraStudy: (taskId) => {
-        setState((current) => runPlan(applyExtraStudy(current, taskId)));
+        commit((current) => runPlan(applyExtraStudy(current, taskId)));
       },
       remindOverflowRest: (taskId) => {
-        setState((current) => runPlan(applyOverflowRemind(current, taskId)));
+        commit((current) => runPlan(applyOverflowRemind(current, taskId)));
       },
       updateStudySession: (id, patch) => {
-        setState((current) => {
+        commit((current) => {
           const session = current.studySessions.find((item) => item.id === id);
           if (!session) return current;
           if (typeof patch.completed === "boolean" && patch.completed !== session.completed) {
@@ -579,7 +742,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       toggleSessionCompleted: (sessionId) => {
-        setState((current) => {
+        commit((current) => {
           const session = current.studySessions.find((item) => item.id === sessionId);
           const next = toggleSessionCompletedState(current, sessionId);
           if (session?.completed) {
@@ -589,7 +752,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       clickSessionDone: (sessionId) => {
-        setState((current) => {
+        commit((current) => {
           const session = current.studySessions.find((item) => item.id === sessionId);
           const taskId = session?.taskId;
           const undoing = Boolean(session?.completed) || Boolean(
@@ -603,30 +766,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       completeAllTaskSessions: (taskId) => {
-        setState((current) => completeAllSessionsForTask(current, taskId));
+        commit((current) => completeAllSessionsForTask(current, taskId));
       },
       dismissSessionDonePrompt: () => {
-        setState((current) => dismissSessionDonePromptState(current));
+        commit((current) => dismissSessionDonePromptState(current));
       },
       addEvent: (input) => {
-        if (!eventEndIsAfterStart(input.startTime, input.endTime)) return;
+        if (!eventEndIsAfterStart(input.startTime, input.endTime)) return false;
+        const id = uid();
         let snapshot: AppState | null = null;
         let message: string | null = null;
-        setState((current) => {
+        const saved = commit((current) => {
+          if (current.events.some((event) => event.id === id)) return current;
           snapshot = cloneAppState(current);
           const next = runPlan({
             ...current,
-            events: [...current.events, { ...input, id: uid() }],
+            events: [...current.events, { ...input, id }],
           });
           message = homeworkMovedToast(snapshot, next);
           return next;
         });
         if (snapshot && message) armScheduleUndo(snapshot, message);
+        return saved;
       },
-      updateEvent: (id, patch) => {
+      updateEvent: (id, patch, base) => {
         let snapshot: AppState | null = null;
         let message: string | null = null;
-        setState((current) => {
+        const saved = commit((current) => {
           const currentEvent = current.events.find((item) => item.id === id);
           if (!currentEvent) return current;
           const nextTimes = {
@@ -643,28 +809,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           });
           message = homeworkMovedToast(snapshot, next);
           return next;
-        });
+        }, { kind: "event", id, previous: base });
         if (snapshot && message) armScheduleUndo(snapshot, message);
+        return saved;
       },
       removeEvent: (id) => {
         let snapshot: AppState | null = null;
         let message: string | null = null;
-        setState((current) => {
+        commit((current) => {
           const event = current.events.find((item) => item.id === id);
           if (!event) return current;
           snapshot = cloneAppState(current);
           message = `Removed ${event.title}`;
-          return runPlan({
-            ...current,
-            events: current.events.filter((item) => item.id !== id),
-          });
+          return runPlan(withDeletedEvent(current, id));
         });
         if (snapshot && message) armScheduleUndo(snapshot, message);
       },
       cancelEventDay: (id, dateKey) => {
         let snapshot: AppState | null = null;
         let message: string | null = null;
-        setState((current) => {
+        commit((current) => {
           const event = current.events.find((item) => item.id === id);
           if (!event) return current;
           snapshot = cloneAppState(current);
@@ -681,7 +845,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (snapshot && message) armScheduleUndo(snapshot, message);
       },
       updatePreferences: (patch) => {
-        setState((current) => {
+        commit((current) => {
           const merged = { ...current.preferences, ...patch };
           const next = {
             ...current,
@@ -705,7 +869,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       markBlock: (blockId, status, completedMinutes) => {
-        setState((current) => {
+        commit((current) => {
           const block = current.blocks.find((item) => item.id === blockId);
           if (!block || !current.planReady) return current;
           const tasks = current.tasks.map((task) => {
@@ -738,7 +902,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       toggleBlockDone: (blockId) => {
-        setState((current) => {
+        commit((current) => {
           const block = current.blocks.find((item) => item.id === blockId);
           if (!block || !current.planReady) return current;
 
@@ -776,14 +940,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return runPlan({ ...current, tasks, blocks });
         });
       },
-      generatePlan: () => setState((current) => runPlan({ ...current, blocks: [] })),
-      replan: () => setState((current) => runPlan(current)),
+      generatePlan: () => commit((current) => runPlan({ ...current, blocks: [] })),
+      replan: () => commit((current) => runPlan(current)),
       resetDemo: () => {
         clearUndo();
-        setState(createSeedState());
+        commit(() => createSeedState());
       },
       dismissNotification: (id) => {
-        setState((current) => ({
+        commit((current) => ({
           ...current,
           dismissedNotificationIds: current.dismissedNotificationIds.includes(id)
             ? current.dismissedNotificationIds
@@ -791,17 +955,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }));
       },
       confirmTaskComplete: (taskId) => {
-        setState((current) => runPlan(confirmTaskCompleteState(current, taskId)));
+        commit((current) => runPlan(confirmTaskCompleteState(current, taskId)));
       },
       dismissCompletePrompt: (taskId) => {
-        setState((current) => dismissCompletePromptState(current, taskId));
+        commit((current) => dismissCompletePromptState(current, taskId));
       },
       requestCompleteConfirm: (taskId) => {
-        setState((current) => requestCompleteConfirmState(current, taskId));
+        commit((current) => requestCompleteConfirmState(current, taskId));
       },
       undoToast,
+      saveError,
+      retrySave: () => {
+        const recipe = lastRecipe.current;
+        if (recipe) commit(recipe);
+      },
+      conflict,
+      wallChanges,
+      convertWallClock: () => {
+        const latest = readLatest();
+        const raw = readStoredRaw() ?? JSON.stringify(latest);
+        writeBackup(raw);
+        skipConflictRef.current = true;
+        commit(() => applyWallClockConversion(latest));
+        skipConflictRef.current = false;
+        setWallChanges(null);
+      },
+      skipWallConvert: () => setWallChanges(null),
+      keepConflict: (which) => {
+        const open = conflict;
+        if (!open) return;
+        setConflict(null);
+        skipConflictRef.current = true;
+        commit((latest) => keepConflictItem(latest, open, which));
+        skipConflictRef.current = false;
+      },
     }),
-    [state, hydrated, undoToast],
+    [state, hydrated, undoToast, saveError, conflict, wallChanges],
   );
 
   return (

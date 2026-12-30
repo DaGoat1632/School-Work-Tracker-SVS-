@@ -21,6 +21,7 @@ import {
 } from "@/lib/moveDue";
 import { PAST_DUE_INPUT_MESSAGE } from "@/lib/due";
 import { monthLabel, startOfMonth, toISODate } from "@/lib/time";
+import { wallFromDate } from "@/lib/wallClock";
 
 const DATE_CHIPS: { id: DateChipId; label: string }[] = [
   { id: "today", label: "Today" },
@@ -98,7 +99,7 @@ export function MoveDuePanel({
 
   function save() {
     if (isDueInPast(date, hhmm, new Date())) return;
-    onSave(combineDue(date, hhmm).toISOString());
+    onSave(wallFromDate(combineDue(date, hhmm)));
   }
 
   return (

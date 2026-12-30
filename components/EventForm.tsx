@@ -115,12 +115,12 @@ export function EventForm({
     if (endInvalid || !title.trim()) return;
     const { id: _id, ...fields } = draft;
     if (event) {
-      updateEvent(event.id, fields);
+      if (!updateEvent(event.id, fields, event)) return;
       setConflictOpen(false);
       onSaved?.();
       return;
     }
-    addEvent(fields);
+    if (!addEvent(fields)) return;
     setTitle("");
     setSaved(true);
     setConflictOpen(false);

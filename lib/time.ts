@@ -1,3 +1,5 @@
+import { parseDueDate } from "./wallClock";
+
 export type WeekdayName = "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun";
 
 export const DAYS_MON_FIRST: readonly WeekdayName[] = [
@@ -117,13 +119,13 @@ export function formatWeekdayLong(dayIndex: number): string {
 }
 
 export function formatDue(iso: string): string {
-  const date = new Date(iso);
+  const date = parseDueDate(iso);
   return `${formatDayLabel(date)} ${formatTime(date)}`;
 }
 
 /** Homework step pills: Today, Tomorrow, or "Tue, Dec 29" — no time. */
 export function formatStepDueDay(iso: string, today = new Date()): string {
-  const date = new Date(iso);
+  const date = parseDueDate(iso);
   const day = startOfDay(date);
   const now = startOfDay(today);
   const diff = Math.round((day.getTime() - now.getTime()) / 86_400_000);
@@ -244,5 +246,5 @@ export function daysInMonth(date: Date): Date[] {
 }
 
 export function hoursUntil(iso: string, now = new Date()): number {
-  return (new Date(iso).getTime() - now.getTime()) / 3_600_000;
+  return (parseDueDate(iso).getTime() - now.getTime()) / 3_600_000;
 }

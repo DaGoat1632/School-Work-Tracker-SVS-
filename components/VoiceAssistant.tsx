@@ -17,6 +17,7 @@ import { END_AFTER_START_VOICE_MESSAGE, eventEndIsAfterStart } from "@/lib/event
 import { duplicateTaskMessage, findDuplicateTask } from "@/lib/duplicateTask";
 import { activityTimeConflicts } from "@/lib/displaceStudy";
 import { detectTimeConflicts } from "@/lib/planning";
+import { OFFLINE_LEO_MESSAGE } from "@/lib/persist";
 import { canSpeak, speakText, stopSpeaking, unlockAudio } from "@/lib/speech";
 import { withSuggestedProjectSteps } from "@/lib/projectSteps";
 import { useStore } from "@/lib/store";
@@ -40,6 +41,7 @@ import {
   voiceHeardSummary,
   type VoicePending,
 } from "@/lib/voiceConfirm";
+import { parseDueDate, toWallDateTime } from "@/lib/wallClock";
 
 const SPEECH_PAUSE_MS = 2000;
 
@@ -149,6 +151,13 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
       speakingRef.current = false;
       setSpeaking(false);
       setVoiceUnavailable(false);
+      return;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      speakingRef.current = false;
+      setSpeaking(false);
+      setVoiceUnavailable(true);
+      setReply(`${message} ${OFFLINE_LEO_MESSAGE}`);
       return;
     }
     speakingRef.current = true;
@@ -379,6 +388,11 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
 
   function startListening(isRetry = false) {
     if (speakingRef.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setReply(OFFLINE_LEO_MESSAGE);
+      window.setTimeout(() => typedRef.current?.focus(), 0);
+      return;
+    }
     const Ctor = speechCtor();
     if (!Ctor) {
       setSupported(false);
@@ -786,7 +800,7 @@ function VoiceConfirmFields({
     );
   }
   const dueAt = pending.kind === "add_task" ? pending.task.dueAt : pending.dueAt;
-  const due = new Date(dueAt);
+  const due = parseDueDate(dueAt);
   const dateValue = `${due.getFullYear()}-${pad2(due.getMonth() + 1)}-${pad2(due.getDate())}`;
   const timeValue = `${pad2(due.getHours())}:${pad2(due.getMinutes())}`;
   const name = pending.kind === "add_task" ? pending.task.title : pending.title;
@@ -794,7 +808,7 @@ function VoiceConfirmFields({
   const minutes = pending.kind === "add_task" ? pending.task.estimatedMinutes : pending.estimatedMinutes;
 
   function setDue(date: string, time: string) {
-    const iso = new Date(`${date}T${time}`).toISOString();
+    const iso = toWallDateTime(`${date}T${time}`);
     if (pending.kind === "add_task") {
       onChange({ ...pending, task: { ...pending.task, dueAt: iso } });
     } else if (pending.kind === "set_due") {
