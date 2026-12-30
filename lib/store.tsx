@@ -698,7 +698,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             patch.wakeTime != null ||
             patch.sleepTime != null ||
             patch.maxWeeknightMinutes != null ||
-            patch.maxWeekendMinutes != null;
+            patch.maxWeekendMinutes != null ||
+            patch.workBlockMinutes != null ||
+            patch.breakMinutes != null;
           return current.planReady || replanLimits ? runPlan(next) : next;
         });
       },

@@ -73,7 +73,7 @@ const seed = createSeedState();
 const filler = task({
   id: "filler",
   title: "History essay draft",
-  dueAt: combineDateAndTime(friday, "23:59").toISOString(),
+  dueAt: dueWed,
   estimatedMinutes: 360,
   remainingMinutes: 360,
 });

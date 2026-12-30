@@ -3,7 +3,13 @@ import { sessionHasStarted } from "./due";
 import { formatClock, toTimeInput } from "./format";
 import { getFreeWindows, noWorkAfterMin } from "./freeWindows";
 import { occupanciesForEventsOnDay } from "./planning";
-import { sessionHoldsTime, sessionMinutes, unscheduledMinutes } from "./studySessions";
+import {
+  sessionHoldsTime,
+  sessionIsScheduled,
+  sessionMinutes,
+  unscheduledMinutes,
+} from "./studySessions";
+import { breakMinutes, occupancyWithBreaks, splitStudyBlock, workBlockMinutes } from "./studyLimits";
 import { minutesFromMidnight, parseISODate, uid } from "./time";
 import type { AppState, FixedEvent, StudySession, Task } from "./types";
 
@@ -59,9 +65,10 @@ function clipOffEvents(
   session: StudySession,
   events: FixedEvent[],
   noWorkAfterMin: number,
+  blockLen: number,
 ): StudySession | null {
   const busy = eventBusyOnDay(events, session.dateKey);
-  const duration = Math.max(15, session.endMin - session.startMin);
+  const duration = Math.min(blockLen, Math.max(15, session.endMin - session.startMin));
   let start = session.startMin;
   for (const block of busy) {
     if (block.startMin <= start && block.endMin > start) start = block.endMin;
@@ -126,12 +133,12 @@ function fillUnscheduled(state: AppState, sessions: StudySession[], now: Date): 
     while (left >= 15 && guard < 40) {
       guard += 1;
       const due = new Date(task.dueAt);
-      const holding = next.filter((session) => sessionHoldsTime(session));
+      const holding = next.filter((session) => sessionIsScheduled(session));
       const windows = getFreeWindows({
         events: state.events ?? [],
         fromDate: now,
         toDate: due,
-        busySessions: holding,
+        busySessions: occupancyWithBreaks(holding, breakMinutes(state.preferences)),
         dueEndMin: due.getHours() * 60 + due.getMinutes(),
         noWorkAfterMin: noWorkAfterMin(state.preferences.noWorkAfter),
       }).sort((a, b) => {
@@ -151,6 +158,7 @@ function fillUnscheduled(state: AppState, sessions: StudySession[], now: Date): 
         if (end - item.startMin < 15) return false;
         const take = Math.min(
           left,
+          workBlockMinutes(state.preferences),
           end - item.startMin,
           remainingDayBudget(state.preferences, holding, item.dateKey, state.extraStudyMinutesByDate),
         );
@@ -159,6 +167,7 @@ function fillUnscheduled(state: AppState, sessions: StudySession[], now: Date): 
       if (!window) break;
       const take = Math.min(
         left,
+        workBlockMinutes(state.preferences),
         Math.min(window.endMin, noWork) - window.startMin,
         remainingDayBudget(state.preferences, holding, window.dateKey, state.extraStudyMinutesByDate),
       );
@@ -177,18 +186,25 @@ export function repairSavedStudyPlan(state: AppState, now = new Date()): AppStat
   const parked = (state.studySessions ?? []).filter(
     (session) => session.completed || session.parkedByComplete || session.skipped,
   );
+  const blockLen = workBlockMinutes(state.preferences);
+  const gap = breakMinutes(state.preferences);
+  const cap = minutesFromMidnight(state.preferences.noWorkAfter);
   const open = (state.studySessions ?? [])
     .filter((session) => sessionHoldsTime(session))
-    .map((session) =>
-      sessionHasStarted(session, now)
-        ? session
-        : clipOffEvents(
-            session,
-            state.events ?? [],
-            minutesFromMidnight(state.preferences.noWorkAfter),
+    .flatMap((session) => {
+      if (sessionHasStarted(session, now)) return [session];
+      const clipped = clipOffEvents(session, state.events ?? [], cap, blockLen);
+      if (!clipped) return [];
+      return splitStudyBlock(clipped.startMin, clipped.endMin, blockLen, gap)
+        .filter((piece) => piece.endMin <= cap && piece.endMin - piece.startMin >= 15)
+        .map((piece, index) =>
+          clocks(
+            { ...clipped, id: index === 0 ? clipped.id : uid() },
+            piece.startMin,
+            piece.endMin,
           ),
-    )
-    .filter((session): session is StudySession => session != null)
+        );
+    })
     .sort((a, b) => {
       const taskA = state.tasks.find((task) => task.id === a.taskId);
       const taskB = state.tasks.find((task) => task.id === b.taskId);
@@ -199,17 +215,33 @@ export function repairSavedStudyPlan(state: AppState, now = new Date()): AppStat
       return a.startMin - b.startMin;
     });
 
-  const cap = minutesFromMidnight(state.preferences.noWorkAfter);
   const accepted: StudySession[] = [];
   for (const session of open) {
     if (session.endMin > cap || session.startMin >= cap) continue;
     const clash = accepted.some(
       (other) =>
         other.dateKey === session.dateKey &&
-        rangesOverlap(other.startMin, other.endMin, session.startMin, session.endMin),
+        rangesOverlap(other.startMin, other.endMin + gap, session.startMin, session.endMin + gap),
     );
     if (clash) continue;
-    accepted.push(session);
+    if (sessionHasStarted(session, now)) {
+      accepted.push(session);
+      continue;
+    }
+    const room = remainingDayBudget(
+      state.preferences,
+      [...parked, ...accepted],
+      session.dateKey,
+      state.extraStudyMinutesByDate,
+    );
+    if (room < 15) continue;
+    const take = Math.min(sessionMinutes(session), room, blockLen);
+    if (take < 15) continue;
+    accepted.push(
+      take === sessionMinutes(session)
+        ? session
+        : clocks(session, session.startMin, session.startMin + take),
+    );
   }
 
   const studySessions = fillUnscheduled(state, [...parked, ...accepted], now);

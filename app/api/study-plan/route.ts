@@ -3,7 +3,7 @@ import { buildPlanningPrompt, parseAiStudyPlan } from "@/lib/aiStudyPlan";
 import { isPastDue } from "@/lib/due";
 import { dueIsSoon, isExamTask, type FreeWindow } from "@/lib/freeWindows";
 import { buildLocalStudyPlan, explainNoFreeTime, windowsForTask } from "@/lib/placeStudyPlan";
-import type { FixedEvent, StudySession } from "@/lib/types";
+import type { FixedEvent, Preferences, StudySession } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -29,6 +29,8 @@ type Body = {
   tasks?: { id: string; dueAt: string }[];
   now?: string;
   excludeTaskId?: string;
+  preferences?: Preferences;
+  extraStudyMinutesByDate?: Record<string, number>;
 };
 
 export async function POST(request: Request) {
@@ -67,6 +69,8 @@ export async function POST(request: Request) {
     studySessions: body.studySessions ?? [],
     tasks: body.tasks ?? [],
     now,
+    preferences: body.preferences,
+    extraStudyMinutesByDate: body.extraStudyMinutesByDate,
   });
 
   if (windows.length === 0) {
@@ -130,6 +134,10 @@ export async function POST(request: Request) {
       canSplit: body.task.canSplit,
     },
     usedWindows,
+    {
+      workBlockMinutes: body.preferences?.workBlockMinutes,
+      breakMinutes: body.preferences?.breakMinutes,
+    },
   );
 
   try {
