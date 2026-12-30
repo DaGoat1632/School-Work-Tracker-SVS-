@@ -1,6 +1,7 @@
 import { addDays, startOfDay, toISODate } from "./time";
 
 export const FREE_TODAY_HEADING = "You're free today";
+export const DONE_FOR_TODAY_HEADING = "Done for today";
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");

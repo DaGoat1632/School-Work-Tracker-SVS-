@@ -4,7 +4,6 @@ import { duplicateTaskMessage, findDuplicateTask } from "./duplicateTask";
 import { formatClockRange, formatHoursMinutes } from "./format";
 import {
   dayFreeMinutes,
-  FREE_TODAY_HEADING,
   speakCasualClock,
   suggestedStudyStartMin,
   tonightWindow,
@@ -96,7 +95,7 @@ export function buildVoiceContext(state: AppState, now = new Date()): VoiceConte
   return {
     name: state.preferences.studentName || "there",
     now: now.toISOString(),
-    tonight: `${FREE_TODAY_HEADING}, ${tonight.hoursLabel}. ${tonight.rangeLabels.join(". ")}`,
+    tonight: `${tonight.heading}, ${tonight.hoursLabel}. ${tonight.rangeLabels.join(". ")}`.trim(),
     weekFree: week.join("; "),
     tasks: state.tasks.map((task) => ({
       title: task.title,
@@ -344,7 +343,7 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
     const tonight = tonightWindow(state, now);
     return {
       kind: "answer",
-      reply: `${FREE_TODAY_HEADING}, ${tonight.hoursLabel}. ${tonight.rangeLabels.join(". ")}.`,
+      reply: `${tonight.heading}, ${tonight.hoursLabel}. ${tonight.rangeLabels.join(". ")}.`.trim(),
     };
   }
 
