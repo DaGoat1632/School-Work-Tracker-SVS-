@@ -1,5 +1,6 @@
+import { eventOccursOnDay } from "./eventDays";
 import type { AppState, FixedEvent, Task } from "./types";
-import { addDays, combineDateAndTime, startOfDay, toISODate, weekday } from "./time";
+import { addDays, combineDateAndTime, startOfDay, toISODate } from "./time";
 
 const LOOKAHEAD_DAYS = 28;
 
@@ -15,9 +16,7 @@ export type UpcomingClass = {
 };
 
 function eventMatchesDay(event: FixedEvent, day: Date): boolean {
-  const key = toISODate(day);
-  if (event.specificDate) return event.specificDate === key;
-  return event.daysOfWeek.includes(weekday(day));
+  return eventOccursOnDay(event, day);
 }
 
 export function upcomingTests(state: AppState, now = new Date()): UpcomingTest[] {

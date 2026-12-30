@@ -1,4 +1,5 @@
-import { minutesFromMidnight, toISODate, weekday } from "./time";
+import { eventOccursOnDay } from "./eventDays";
+import { minutesFromMidnight } from "./time";
 import type { FixedEvent } from "./types";
 
 export function eventLocation(event: { location?: string | null }): string {
@@ -52,18 +53,11 @@ export function locationHint(
   return "Add a location to this activity to check travel time.";
 }
 
-export function eventsOnDaySorted<T extends Pick<FixedEvent, "startTime" | "endTime" | "daysOfWeek" | "specificDate">>(
-  events: T[],
-  day: Date,
-): T[] {
-  const dateKey = toISODate(day);
-  const dow = weekday(day);
+export function eventsOnDaySorted<
+  T extends Pick<FixedEvent, "startTime" | "endTime" | "daysOfWeek" | "specificDate" | "skippedDates">,
+>(events: T[], day: Date): T[] {
   return events
-    .filter((event) => {
-      const oneOff = (event.specificDate ?? "").slice(0, 10);
-      if (oneOff) return oneOff === dateKey;
-      return event.daysOfWeek.includes(dow);
-    })
+    .filter((event) => eventOccursOnDay(event, day))
     .sort(
       (a, b) =>
         minutesFromMidnight(a.startTime) - minutesFromMidnight(b.startTime) ||

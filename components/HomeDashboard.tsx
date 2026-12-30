@@ -177,6 +177,7 @@ export function HomeDashboard() {
                 <ScheduleEventCard
                   key={row.id}
                   row={row}
+                  dateKey={toISODate(now)}
                   conflict={conflictIds.has(row.sessionId ?? row.activityId ?? row.id)}
                 />
               ))}

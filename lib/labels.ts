@@ -1,6 +1,7 @@
 import type { EventCategory, TaskType } from "./types";
 import type { FixedEvent } from "./types";
 import { minutesFromMidnight } from "./time";
+import { eventOccursOnDay } from "./eventDays";
 import { commuteToEvent, eventsOnDaySorted, mapsRouteUrl } from "./travel";
 
 export const TASK_TYPES: { value: TaskType; label: string }[] = [
@@ -45,9 +46,7 @@ export function eventIntervalsForDay(
 ) {
   const day = new Date(`${dateKey}T12:00:00`);
   const matching = Number.isNaN(day.getTime())
-    ? events.filter((event) =>
-        event.specificDate ? event.specificDate === dateKey : event.daysOfWeek.includes(dayIndex),
-      )
+    ? events.filter((event) => eventOccursOnDay(event, day))
     : eventsOnDaySorted(events, day);
   return matching.flatMap((event, index) => {
     const start = minutesFromMidnight(event.startTime);

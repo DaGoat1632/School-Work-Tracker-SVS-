@@ -1,5 +1,6 @@
 import type { AppState, FixedEvent, ScheduledBlock } from "./types";
 import { findConflicts } from "./planning";
+import { eventOccursOnDay } from "./eventDays";
 import { eventBusySpan, eventsOnDaySorted } from "./travel";
 import {
   addDays,
@@ -44,12 +45,8 @@ function freeMinutesForDay(
   );
   let free = Math.max(0, end - wake);
   const dateKey = toISODate(day);
-  const dow = weekday(day);
   for (const event of events) {
-    const matches = event.specificDate
-      ? event.specificDate.slice(0, 10) === dateKey
-      : event.daysOfWeek.includes(dow);
-    if (!matches) continue;
+    if (!eventOccursOnDay(event, day)) continue;
     const start =
       minutesFromMidnight(event.startTime) - event.travelMinutesBefore;
     const stop = minutesFromMidnight(event.endTime);
@@ -73,10 +70,7 @@ const WEEKDAY_AFTER_SCHOOL = 15 * 60 + 10;
 const WEEKEND_AFTER_SCHOOL = 18 * 60;
 
 function eventOnDay(event: FixedEvent, day: Date): boolean {
-  const dateKey = toISODate(day);
-  return event.specificDate
-    ? event.specificDate.slice(0, 10) === dateKey
-    : event.daysOfWeek.includes(weekday(day));
+  return eventOccursOnDay(event, day);
 }
 
 export function afterSchoolStart(day: Date, events: FixedEvent[]): number {
@@ -166,11 +160,7 @@ export function columnsForDays(state: AppState, days: Date[]): DayColumn[] {
     const workBlocks = state.blocks.filter(
       (block) => toISODate(new Date(block.start)) === key,
     );
-    const dayEvents = state.events.filter((event) =>
-      event.specificDate
-        ? event.specificDate.slice(0, 10) === key
-        : event.daysOfWeek.includes(weekday(day)),
-    );
+    const dayEvents = state.events.filter((event) => eventOccursOnDay(event, day));
     return { day, key, free, workBlocks, dayEvents };
   });
 }
