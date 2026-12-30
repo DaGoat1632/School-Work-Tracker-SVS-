@@ -1,4 +1,4 @@
-import { sessionHoldsTime, sessionMinutes } from "./studySessions";
+import { sessionIsScheduled, sessionMinutes } from "./studySessions";
 import { isWeekend, parseISODate, toISODate } from "./time";
 import type { Preferences, StudySession } from "./types";
 
@@ -30,9 +30,8 @@ export function holdingMinutesOnDay(
     .filter(
       (session) =>
         session.dateKey === dateKey &&
-        sessionHoldsTime({
+        sessionIsScheduled({
           skipped: Boolean(session.skipped),
-          completed: Boolean(session.completed),
           parkedByComplete: session.parkedByComplete,
         }),
     )

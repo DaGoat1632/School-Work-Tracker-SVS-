@@ -3,7 +3,7 @@ import { isPastDue } from "./due";
 import type { FreeWindow } from "./freeWindows";
 import { ensurePlacedPlan, explainNoFreeTime, windowsForTask, type NoTimeReason } from "./placeStudyPlan";
 import { remainingMinutes } from "./studySessions";
-import type { AiStudyPlan, FixedEvent, StudySession, Task } from "./types";
+import type { AiStudyPlan, FixedEvent, Preferences, StudySession, Task } from "./types";
 
 export type StudyPlanResponse = {
   ok: boolean;
@@ -23,6 +23,8 @@ export async function requestStudyPlan(input: {
   events: FixedEvent[];
   studySessions: StudySession[];
   tasks?: { id: string; dueAt: string }[];
+  preferences?: Preferences;
+  extraStudyMinutesByDate?: Record<string, number>;
 }): Promise<StudyPlanResponse> {
   if (isPastDue(input.task.dueAt)) {
     return { ok: true, blocked: "pastDue", windows: [] };
@@ -56,6 +58,8 @@ export async function requestStudyPlan(input: {
       tasks: (input.tasks ?? []).map((task) => ({ id: task.id, dueAt: task.dueAt })),
       now: new Date().toISOString(),
       excludeTaskId: input.task.id,
+      preferences: input.preferences,
+      extraStudyMinutesByDate: input.extraStudyMinutesByDate,
     }),
   });
   try {

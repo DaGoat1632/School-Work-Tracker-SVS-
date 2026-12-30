@@ -187,13 +187,21 @@ assert(
   unscheduledMinutes(chem1, sessions) === 0,
 );
 const chem1Sessions = sessions.filter((item) => item.taskId === "chem1" && !item.skipped);
+const chem2Session = chem1Sessions.length
+  ? sessions.find((item) => item.taskId === "chem2" && item.dateKey === tuesdayKey)
+  : undefined;
 assert(
   "chemistry1 extra 15 minutes land before Wednesday 8:00",
   chem1Sessions.every((item) => {
     if (item.dateKey < tuesdayKey) return true;
     if (item.dateKey > tuesdayKey) return false;
     return item.endMin <= 24 * 60;
-  }) && chem1Sessions.some((item) => item.dateKey === tuesdayKey && item.startMin === 20 * 60 + 45 && item.endMin === 21 * 60),
+  }) &&
+    chem1Sessions.some((item) => item.dateKey === tuesdayKey && item.endMin - item.startMin === 15) &&
+    Boolean(chem2Session) &&
+    chem1Sessions
+      .filter((item) => item.dateKey === tuesdayKey)
+      .every((item) => item.startMin >= chem2Session!.endMin + planned.preferences.breakMinutes || item.endMin <= chem2Session!.startMin),
 );
 assert(
   "chemistry1 has no unscheduled warning",

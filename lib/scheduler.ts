@@ -8,7 +8,8 @@ import type {
   Warning,
 } from "./types";
 import { doesntFitMessage, overflowForTask } from "./overflow";
-import { remainingMinutes, sessionHoldsTime, sessionMinutes, unscheduledMinutes } from "./studySessions";
+import { remainingMinutes, sessionHoldsTime, sessionIsScheduled, sessionMinutes, unscheduledMinutes } from "./studySessions";
+import { occupancyWithBreaks, workBlockMinutes } from "./studyLimits";
 
 function doesntFitFallback(task: Task, leftover: number): string {
   return doesntFitMessage(leftover, task.dueAt);
@@ -202,9 +203,14 @@ export function buildSchedule(input: {
       }
     }
     for (const session of sessions) {
-      if (session.dateKey !== key || !sessionHoldsTime(session)) continue;
-      busy.push({ start: session.startMin, end: session.endMin });
+      if (session.dateKey !== key || !sessionIsScheduled(session)) continue;
       usedByDay.set(key, (usedByDay.get(key) ?? 0) + sessionMinutes(session));
+    }
+    for (const span of occupancyWithBreaks(
+      sessions.filter((session) => session.dateKey === key && sessionIsScheduled(session)),
+      prefs.breakMinutes,
+    )) {
+      busy.push({ start: span.startMin, end: span.endMin });
     }
     if (i === 0) {
       const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -232,7 +238,7 @@ export function buildSchedule(input: {
     const leftoverCap = Math.min(dailyCap(prefs, day, extras) - used, taskDayCap - minutesOnDay(task.id, key));
     if (leftoverCap < MIN_BLOCK) return false;
 
-    const take = Math.min(minutes, leftoverCap);
+    const take = Math.min(minutes, leftoverCap, workBlockMinutes(prefs));
     if (take < MIN_WORK && minutes > take) return false;
 
     for (const slotIndex of slots.keys()) {

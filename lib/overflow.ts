@@ -2,7 +2,8 @@ import { isPastDue } from "./due";
 import { dayWorkCap, remainingDayBudget } from "./dayBudget";
 import { formatClock } from "./format";
 import { getFreeWindows, noWorkAfterMin } from "./freeWindows";
-import { sessionHoldsTime, unscheduledMinutes } from "./studySessions";
+import { sessionIsScheduled, unscheduledMinutes } from "./studySessions";
+import { occupancyWithBreaks, breakMinutes } from "./studyLimits";
 import { formatWeekday, parseISODate, startOfDay, toISODate } from "./time";
 import type { AppState, Task, Warning } from "./types";
 
@@ -99,7 +100,10 @@ function clockOpenOnDay(task: Task, state: AppState, dateKey: string, now: Date)
     events: state.events ?? [],
     fromDate: now,
     toDate: due,
-    busySessions: (state.studySessions ?? []).filter((session) => sessionHoldsTime(session)),
+    busySessions: occupancyWithBreaks(
+      (state.studySessions ?? []).filter((session) => sessionIsScheduled(session)),
+      breakMinutes(state.preferences),
+    ),
     dueEndMin: due.getHours() * 60 + due.getMinutes(),
     noWorkAfterMin: noWorkAfterMin(state.preferences.noWorkAfter),
   }).filter((window) => window.dateKey === dateKey);

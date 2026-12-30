@@ -338,15 +338,28 @@ assert("TEST 19 required equals scheduled", historyDuration.complete && historyD
 assert("TEST 19 not at risk when time exists", historyPlan.track === "on_track", historyPlan.track);
 assert("TEST 19 spreads across days", new Set(historyPlan.sessions.map((s) => s.dateKey)).size >= 3, historyPlan.sessions.map((s) => `${s.dateKey} ${s.minutes}`).join(" | "));
 assert(
-  "TEST 19 one session per day when possible",
-  [...new Set(historyPlan.sessions.map((s) => s.dateKey))].every(
-    (key) => historyPlan.sessions.filter((s) => s.dateKey === key).length === 1,
-  ),
+  "TEST 19 no sitting longer than work block",
+  historyPlan.sessions.every((s) => s.minutes <= historyState.preferences.workBlockMinutes),
   historyPlan.sessions.map((s) => `${s.dateKey} ${s.minutes}`).join(" | "),
 );
 assert(
+  "TEST 19 same-day sittings leave a break",
+  [...new Set(historyPlan.sessions.map((s) => s.dateKey))].every((key) => {
+    const list = historyPlan.sessions
+      .filter((s) => s.dateKey === key)
+      .sort((a, b) => (a.startMin ?? 0) - (b.startMin ?? 0));
+    for (let i = 0; i < list.length - 1; i += 1) {
+      if ((list[i + 1].startMin ?? 0) - (list[i].endMin ?? 0) < historyState.preferences.breakMinutes) {
+        return false;
+      }
+    }
+    return true;
+  }),
+  historyPlan.sessions.map((s) => `${s.dateKey} ${s.startMin}-${s.endMin}`).join(" | "),
+);
+assert(
   "TEST 19 uses round session lengths",
-  historyPlan.sessions.every((s) => [30, 45, 60, 75, 90].includes(s.minutes)),
+  historyPlan.sessions.every((s) => s.minutes >= 15 && s.minutes % 5 === 0),
   historyPlan.sessions.map((s) => String(s.minutes)).join(","),
 );
 assert(

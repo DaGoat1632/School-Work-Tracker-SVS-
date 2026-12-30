@@ -13,6 +13,8 @@ export type FreeWindow = {
   endMin: number;
   hoursAvailable: number;
   budgetMin?: number;
+  workBlockMin?: number;
+  breakMin?: number;
 };
 
 export const STUDY_EVENING = 19 * 60;

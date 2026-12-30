@@ -596,14 +596,20 @@ export function planFreeBlock(
   let cursor = slot.startMin;
   let leftover = slot.minutes;
   const remaining = new Map(openTasks(state, now).map((task) => [task.id, workLeft(task, state)]));
-  const blockCap = Math.max(25, Math.min(state.preferences.workBlockMinutes || 50, 60));
+  const blockCap = Math.max(15, state.preferences.workBlockMinutes || 50);
+  const gap = Math.max(0, state.preferences.breakMinutes ?? 10);
 
   for (const task of openTasks(state, now)) {
     if (leftover < 15) break;
     if (startOfDay(new Date(task.dueAt)) < startOfDay(slot.date)) continue;
     const left = remaining.get(task.id) ?? 0;
     if (left < 15) continue;
-    const take = Math.min(left, leftover, leftover >= 90 ? blockCap : leftover);
+    if (uses.length > 0) {
+      cursor += gap;
+      leftover -= gap;
+    }
+    if (leftover < 15) break;
+    const take = Math.min(left, leftover, blockCap);
     if (take < 15) continue;
     uses.push({
       taskId: task.id,
@@ -745,37 +751,33 @@ function chooseSessionTake(left: number, room: number, target: number, cap: numb
   return maxTake;
 }
 
-function dailyShare(task: Task, now: Date, needed: number): number {
+function dailyShare(task: Task, now: Date, needed: number, blockCap: number): number {
   const days = Math.max(1, daysUntilDue(task, now) + 1);
   const dueSoon = daysUntilDue(task, now) <= 1;
-  if (dueSoon && !isStudyTask(task)) return needed;
+  if (dueSoon && !isStudyTask(task)) return Math.min(needed, blockCap);
   if (isStudyTask(task)) {
     const pieces = Math.min(Math.max(days - (daysUntilDue(task, now) >= 2 ? 1 : 0), 2), 4);
-    return Math.max(MIN_WORK, Math.min(45, snapNiceSession(needed / pieces)));
+    return Math.max(MIN_WORK, Math.min(blockCap, snapNiceSession(needed / pieces)));
   }
   if (isLargeTask(task, needed)) {
     const buffer = daysUntilDue(task, now) >= 2 ? 1 : 0;
     const usable = Math.max(1, days - buffer);
-    const target = 60;
+    const target = Math.min(60, blockCap);
     const pieces = Math.min(usable, Math.max(1, Math.ceil(needed / target)));
-    return Math.max(MIN_WORK, Math.min(90, snapNiceSession(needed / pieces)));
+    return Math.max(MIN_WORK, Math.min(blockCap, snapNiceSession(needed / pieces)));
   }
-  if (needed <= 60) return needed;
-  return Math.max(MIN_WORK, Math.min(60, snapNiceSession(needed / Math.min(days, 3))));
+  if (needed <= blockCap) return needed;
+  return Math.max(MIN_WORK, Math.min(blockCap, snapNiceSession(needed / Math.min(days, 3))));
 }
 
-function dayWorkLimit(state: AppState, day: Date, urgent: boolean): number {
-  const cap = isWeekend(day)
+function dayWorkLimit(state: AppState, day: Date): number {
+  return isWeekend(day)
     ? state.preferences.maxWeekendMinutes
     : state.preferences.maxWeeknightMinutes;
-  return urgent ? cap : Math.min(cap, 120);
 }
 
-function breakAfter(workMinutes: number, focusedSoFar: number, pref: number): number {
-  if (focusedSoFar + workMinutes >= 90) return Math.max(pref, 15);
-  if (workMinutes >= 30) return Math.max(5, pref || 10);
-  if (workMinutes >= 20) return 5;
-  return 0;
+function breakAfter(_workMinutes: number, _focusedSoFar: number, pref: number): number {
+  return Math.max(0, pref);
 }
 
 function emptyPlan(task: Task): TaskPlan {
@@ -1068,10 +1070,10 @@ function insertBreaksBetweenWork(
       const current = list[i];
       const next = list[i + 1];
       if (current.endMin == null || next.startMin == null) continue;
-      const need = breakAfter(current.minutes, focused, prefBreak);
+      const have = next.startMin - current.endMin;
+      const need = breakAfter(current.minutes, focused, prefBreak) - have;
       focused += current.minutes;
-      if (need < 5) continue;
-      if (next.startMin !== current.endMin) continue;
+      if (need <= 0) continue;
       const later = list.slice(i + 1);
       const last = later[later.length - 1];
       if (last.endMin == null) continue;
@@ -1112,10 +1114,13 @@ export function buildSmartSchedule(state: AppState, now = new Date()): SmartSche
   const prefBreak = Math.max(0, state.preferences.breakMinutes || 10);
   const availability = new Map<string, OpenSpan[]>();
   const workToday = new Map<string, number>();
-  const urgentSoon = state.tasks.some(
-    (task) => !task.completed && neededMinutes(task, state) > 0 && daysUntilDue(task, now) <= 1,
-  );
-
+  for (const session of state.studySessions ?? []) {
+    if (!sessionIsScheduled(session)) continue;
+    workToday.set(
+      session.dateKey,
+      (workToday.get(session.dateKey) ?? 0) + Math.max(0, session.endMin - session.startMin),
+    );
+  }
   for (let offset = 0; offset <= 14; offset += 1) {
     const day = addDays(today, offset);
     const window = recommendWindow(state, day);
@@ -1149,9 +1154,8 @@ export function buildSmartSchedule(state: AppState, now = new Date()): SmartSche
     const dueDay = startOfDay(new Date(task.dueAt));
     const lastDay = dueDay < today ? today : dueDay;
     const hours = hoursUntil(task.dueAt, now);
-    const study = isStudyTask(task);
-    const share = dailyShare(task, now, needed);
-    const blockPref = Math.max(MIN_WORK, Math.min(state.preferences.workBlockMinutes || 50, 60));
+    const blockPref = Math.max(MIN_WORK, state.preferences.workBlockMinutes || 50);
+    const share = dailyShare(task, now, needed, blockPref);
 
     let availableBeforeDeadline = 0;
     for (let offset = 0; offset <= 14; offset += 1) {
@@ -1170,8 +1174,8 @@ export function buildSmartSchedule(state: AppState, now = new Date()): SmartSche
     let left = needed;
     const sessions: SessionSuggestion[] = [];
     const large = isLargeTask(task, needed);
-    const sessionCap = study ? Math.min(blockPref, 45) : 90;
-    const gap = Math.max(prefBreak, 10);
+    const sessionCap = blockPref;
+    const gap = prefBreak;
     const useBuffer = large && daysUntilDue(task, now) >= 2;
     const spreadUntil = useBuffer ? addDays(lastDay, -1) : lastDay;
     const lastSpread = spreadUntil < today ? lastDay : spreadUntil;
@@ -1195,10 +1199,7 @@ export function buildSmartSchedule(state: AppState, now = new Date()): SmartSche
       const minStart = dateKey === toISODate(today) ? Math.max(window.start, nowMin) : window.start;
       const maxEnd = Math.min(window.end, dueEnd);
       if (maxEnd - minStart < MIN_FINISH) return false;
-      const limit = Math.min(
-        dayWorkLimit(state, day, urgentSoon || daysUntilDue(task, now) <= 1),
-        large ? 120 : 180,
-      );
+      const limit = dayWorkLimit(state, day);
       let usedDay = workToday.get(dateKey) ?? 0;
       const alreadyForTask = sessions.filter((session) => session.dateKey === dateKey).length;
       if (mode !== "double" && alreadyForTask >= 1) return false;
