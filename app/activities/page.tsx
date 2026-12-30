@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ActivityTypeNav } from "@/components/ActivityTypeNav";
 import { EventForm } from "@/components/EventForm";
 import { TypeIcon } from "@/components/TypeIcon";
+import { END_AFTER_START_MESSAGE, eventEndIsAfterStart } from "@/lib/eventTimes";
 import { formatClock } from "@/lib/format";
 import { EVENT_CATEGORIES } from "@/lib/labels";
 import { useStore } from "@/lib/store";
@@ -35,8 +37,22 @@ function eventMeta(event: FixedEvent) {
 }
 
 export default function ActivitiesPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-[var(--ink-soft)]">Loading…</p>}>
+      <ActivitiesList />
+    </Suspense>
+  );
+}
+
+function ActivitiesList() {
   const { state, removeEvent } = useStore();
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const search = useSearchParams();
+  const fixId = search.get("fix");
+  const [editingId, setEditingId] = useState<string | null>(fixId);
+
+  useEffect(() => {
+    if (fixId) setEditingId(fixId);
+  }, [fixId]);
   const schoolEvents = state.events.filter((event) => event.category === "school");
   const otherEvents = state.events.filter((event) => event.category !== "school");
   const listed = [...schoolEvents, ...otherEvents];
@@ -67,6 +83,11 @@ export default function ActivitiesPage() {
             <div className="min-w-0 flex-1">
               <p className="text-sm">{event.title}</p>
               <p className="mt-1 text-xs text-[var(--ink-soft)]">{eventMeta(event)}</p>
+              {!eventEndIsAfterStart(event.startTime, event.endTime) ? (
+                <p className="due-error mt-2">
+                  {END_AFTER_START_MESSAGE}. Please correct it.
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">

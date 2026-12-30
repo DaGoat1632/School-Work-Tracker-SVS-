@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { DuplicateTaskModal } from "@/components/DuplicateTaskModal";
 import { IconMic } from "@/components/Icons";
 import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "@/lib/due";
+import { END_AFTER_START_VOICE_MESSAGE, eventEndIsAfterStart } from "@/lib/eventTimes";
 import { duplicateTaskMessage, findDuplicateTask } from "@/lib/duplicateTask";
 import { activityTimeConflicts } from "@/lib/displaceStudy";
 import { detectTimeConflicts } from "@/lib/planning";
@@ -149,19 +150,23 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
     (intent: VoiceIntent) => {
       let message = intent.reply;
       if (intent.kind === "add_event") {
-        const titles = Object.fromEntries(state.tasks.map((task) => [task.id, task.title]));
-        const hits = activityTimeConflicts(
-          detectTimeConflicts(
-            intent.event,
-            state.events,
-            state.studySessions,
-            new Date(),
-            titles,
-          ),
-        );
-        addEvent(intent.event);
-        if (hits[0]) {
-          message = `${intent.reply} That overlaps ${hits[0].left.title === intent.event.title ? hits[0].right.title : hits[0].left.title}.`;
+        if (!eventEndIsAfterStart(intent.event.startTime, intent.event.endTime)) {
+          message = END_AFTER_START_VOICE_MESSAGE;
+        } else {
+          const titles = Object.fromEntries(state.tasks.map((task) => [task.id, task.title]));
+          const hits = activityTimeConflicts(
+            detectTimeConflicts(
+              intent.event,
+              state.events,
+              state.studySessions,
+              new Date(),
+              titles,
+            ),
+          );
+          addEvent(intent.event);
+          if (hits[0]) {
+            message = `${intent.reply} That overlaps ${hits[0].left.title === intent.event.title ? hits[0].right.title : hits[0].left.title}.`;
+          }
         }
       }
       if (intent.kind === "duplicate_task") {

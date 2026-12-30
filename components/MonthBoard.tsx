@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { InvertedTimesBanner } from "@/components/InvertedTimesBanner";
 import { ScheduleDayDetail } from "@/components/ScheduleDayDetail";
 import { ScheduleRangeNav } from "@/components/ScheduleRangeNav";
 import { activityChipsForDay, monthGridDays } from "@/lib/overview";
@@ -52,6 +53,7 @@ export function MonthBoard() {
   return (
     <div className="space-y-4">
       <ScheduleRangeNav />
+      <InvertedTimesBanner />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-lg">{monthLabel(monthStart)}</p>
         <div className="flex gap-2">

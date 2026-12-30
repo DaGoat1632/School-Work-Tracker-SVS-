@@ -13,6 +13,7 @@ import {
   isWeekend,
 } from "./time";
 import { eventOccursOnDay } from "./eventDays";
+import { END_AFTER_START_MESSAGE, invertedEvents } from "./eventTimes";
 import { eventsOnDaySorted, travelToEvent } from "./travel";
 import type {
   AppState,
@@ -187,7 +188,7 @@ function eventMatchesDay(
 function spanForTimes(startTime: string, endTime: string, travelBefore: number) {
   let start = minutesFromMidnight(startTime) - (travelBefore || 0);
   let end = minutesFromMidnight(endTime);
-  if (end <= start) end += 24 * 60;
+  if (end <= minutesFromMidnight(startTime)) return null;
   return { start: clampMin(start), end: Math.min(end, 24 * 60 + 12 * 60) };
 }
 
@@ -197,11 +198,13 @@ export function occupanciesForEvent(
   previous?: EventDraft | null,
 ): Occupancy[] {
   if (!eventMatchesDay(event, day)) return [];
-  const { start, end } = spanForTimes(
+  const span = spanForTimes(
     event.startTime,
     event.endTime,
     travelToEvent(event, previous),
   );
+  if (!span) return [];
+  const { start, end } = span;
   const id = event.id ?? "draft";
   return [
     {
@@ -1962,6 +1965,15 @@ export function generatePlanningNotifications(
     };
 
     const today = startOfDay(now);
+    for (const event of invertedEvents(state.events)) {
+      push({
+        id: `inverted:${event.id}`,
+        kind: "conflict",
+        urgency: "urgent",
+        title: `${event.title}: ${END_AFTER_START_MESSAGE}`,
+        message: `Please correct the start and end times for ${event.title}.`,
+      });
+    }
     const conflicts = findConflicts(state, today, addDays(today, 366));
     for (const conflict of conflicts.slice(0, 3)) {
       push({

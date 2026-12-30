@@ -44,6 +44,7 @@ import { allowGrokVoice } from "./grokVoice";
 import { clampVoiceRate } from "./speech";
 import { cloneAppState, homeworkMovedToast } from "./displaceStudy";
 import { skipEventDate } from "./eventDays";
+import { eventEndIsAfterStart } from "./eventTimes";
 import { applyExtraStudy, applyOverflowRemind } from "./overflow";
 import { DEFAULT_PREFERENCES } from "./types";
 import type {
@@ -608,6 +609,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((current) => dismissSessionDonePromptState(current));
       },
       addEvent: (input) => {
+        if (!eventEndIsAfterStart(input.startTime, input.endTime)) return;
         let snapshot: AppState | null = null;
         let message: string | null = null;
         setState((current) => {
@@ -625,6 +627,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         let snapshot: AppState | null = null;
         let message: string | null = null;
         setState((current) => {
+          const currentEvent = current.events.find((item) => item.id === id);
+          if (!currentEvent) return current;
+          const nextTimes = {
+            startTime: patch.startTime ?? currentEvent.startTime,
+            endTime: patch.endTime ?? currentEvent.endTime,
+          };
+          if (!eventEndIsAfterStart(nextTimes.startTime, nextTimes.endTime)) return current;
           snapshot = cloneAppState(current);
           const next = runPlan({
             ...current,
