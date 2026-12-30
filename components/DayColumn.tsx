@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { CancelActivityDialog } from "@/components/CancelActivityDialog";
 import { TypeIcon } from "@/components/TypeIcon";
 import { formatClockRange, scheduleTypeLine } from "@/lib/format";
 import { TASK_TYPES } from "@/lib/labels";
@@ -26,12 +28,15 @@ function occupancyId(row: DayScheduleRow) {
 
 export function ScheduleEventCard({
   row,
+  dateKey,
   conflict = false,
 }: {
   row: DayScheduleRow;
+  dateKey: string;
   conflict?: boolean;
 }) {
   const { state, clickSessionDone } = useStore();
+  const [cancelOpen, setCancelOpen] = useState(false);
   const task = row.taskId ? state.tasks.find((item) => item.id === row.taskId) : undefined;
   const typeLabel =
     row.kind === "study"
@@ -104,9 +109,25 @@ export function ScheduleEventCard({
                 {done ? "Undo" : "Done"}
               </button>
             )}
+            {(row.kind === "activity" || row.kind === "school") && row.activityId && (
+              <button
+                type="button"
+                className="day-card-done"
+                onClick={() => setCancelOpen(true)}
+              >
+                Cancel
+              </button>
+            )}
           </div>
         </div>
       </div>
+      {cancelOpen && row.activityId ? (
+        <CancelActivityDialog
+          eventId={row.activityId}
+          dateKey={dateKey}
+          onClose={() => setCancelOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -149,6 +170,7 @@ export function DayColumn({
           <ScheduleEventCard
             key={row.id}
             row={row}
+            dateKey={toISODate(day)}
             conflict={conflictIds.has(occupancyId(row))}
           />
         ))}

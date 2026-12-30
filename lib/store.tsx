@@ -39,10 +39,11 @@ import {
 } from "./studySessions";
 import { dropInvalidStudySessions, isDueDateTimePast, isPastDue, omitBlockedDueAt } from "./due";
 import { isPlanStale, migrateStaleUnscheduledPlans, stampPlanVersion } from "./planVersion";
-import { uid } from "./time";
+import { formatWeekdayLong, parseISODate, uid, weekday } from "./time";
 import { allowGrokVoice } from "./grokVoice";
 import { clampVoiceRate } from "./speech";
 import { cloneAppState, homeworkMovedToast } from "./displaceStudy";
+import { skipEventDate } from "./eventDays";
 import { applyExtraStudy, applyOverflowRemind } from "./overflow";
 import { DEFAULT_PREFERENCES } from "./types";
 import type {
@@ -136,6 +137,7 @@ type StoreValue = {
   addEvent: (input: Omit<FixedEvent, "id">) => void;
   updateEvent: (id: string, patch: Partial<FixedEvent>) => void;
   removeEvent: (id: string) => void;
+  cancelEventDay: (id: string, dateKey: string) => void;
   updatePreferences: (patch: Partial<Preferences>) => void;
   markBlock: (
     blockId: string,
@@ -267,6 +269,7 @@ function loadState(): AppState {
       events: (parsed.events ?? seed.events).map((event) => ({
         ...event,
         location: event.location ?? "",
+        skippedDates: event.skippedDates ?? [],
       })),
       blocks: parsed.blocks ?? [],
       dismissedNotificationIds: parsed.dismissedNotificationIds ?? [],
@@ -635,12 +638,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (snapshot && message) armScheduleUndo(snapshot, message);
       },
       removeEvent: (id) => {
-        setState((current) =>
-          runPlan({
+        let snapshot: AppState | null = null;
+        let message: string | null = null;
+        setState((current) => {
+          const event = current.events.find((item) => item.id === id);
+          if (!event) return current;
+          snapshot = cloneAppState(current);
+          message = `Removed ${event.title}`;
+          return runPlan({
             ...current,
-            events: current.events.filter((event) => event.id !== id),
-          }),
-        );
+            events: current.events.filter((item) => item.id !== id),
+          });
+        });
+        if (snapshot && message) armScheduleUndo(snapshot, message);
+      },
+      cancelEventDay: (id, dateKey) => {
+        let snapshot: AppState | null = null;
+        let message: string | null = null;
+        setState((current) => {
+          const event = current.events.find((item) => item.id === id);
+          if (!event) return current;
+          snapshot = cloneAppState(current);
+          const day = parseISODate(dateKey);
+          const when = day ? formatWeekdayLong(weekday(day)) : dateKey;
+          message = `Canceled ${event.title} on ${when}`;
+          return runPlan({
+            ...current,
+            events: current.events.map((item) =>
+              item.id === id ? skipEventDate(item, dateKey) : item,
+            ),
+          });
+        });
+        if (snapshot && message) armScheduleUndo(snapshot, message);
       },
       updatePreferences: (patch) => {
         setState((current) => {

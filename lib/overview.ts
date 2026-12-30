@@ -10,6 +10,7 @@ import { isPastDue } from "./due";
 import { studyCardTitle } from "./plannedWork";
 import { overflowList } from "./overflow";
 import { remainingMinutes } from "./studySessions";
+import { eventOccursOnDay } from "./eventDays";
 import { addDays, formatWeekdayLong, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
 
@@ -148,18 +149,8 @@ export function dueInLabel(iso: string, now = new Date()): string {
   return `in ${diff} days`;
 }
 
-function eventDateKey(value?: string) {
-  return (value ?? "").slice(0, 10);
-}
-
 export function eventsOnDay(state: AppState, day: Date) {
-  const key = toISODate(day);
-  const dow = weekday(day);
-  return state.events.filter((event) => {
-    const oneOff = eventDateKey(event.specificDate);
-    if (oneOff) return oneOff === key;
-    return event.daysOfWeek.includes(dow);
-  });
+  return state.events.filter((event) => eventOccursOnDay(event, day));
 }
 
 export function homeworkBadge(task: Task, state: AppState, now = new Date()): HomeworkBadge {

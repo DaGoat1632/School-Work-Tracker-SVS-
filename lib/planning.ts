@@ -12,6 +12,7 @@ import {
   minutesFromMidnight,
   isWeekend,
 } from "./time";
+import { eventOccursOnDay } from "./eventDays";
 import { eventsOnDaySorted, travelToEvent } from "./travel";
 import type {
   AppState,
@@ -176,9 +177,11 @@ function clampMin(value: number): number {
   return Math.max(0, Math.min(24 * 60, value));
 }
 
-function eventMatchesDay(event: Pick<FixedEvent, "daysOfWeek" | "specificDate">, day: Date): boolean {
-  if (event.specificDate) return event.specificDate.slice(0, 10) === toISODate(day);
-  return (event.daysOfWeek ?? []).includes(weekday(day));
+function eventMatchesDay(
+  event: Pick<FixedEvent, "daysOfWeek" | "specificDate" | "skippedDates">,
+  day: Date,
+): boolean {
+  return eventOccursOnDay(event, day);
 }
 
 function spanForTimes(startTime: string, endTime: string, travelBefore: number) {
@@ -300,6 +303,7 @@ function conflictSourceKey(state: Pick<AppState, "events" | "studySessions">) {
       event.endTime,
       event.daysOfWeek,
       event.specificDate ?? "",
+      event.skippedDates ?? [],
       event.travelMinutesBefore || 0,
       event.location ?? "",
     ]),

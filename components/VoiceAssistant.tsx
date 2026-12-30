@@ -158,7 +158,6 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
             new Date(),
             titles,
           ),
-          intent.event.id,
         );
         addEvent(intent.event);
         if (hits[0]) {
