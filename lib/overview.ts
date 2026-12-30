@@ -1,6 +1,6 @@
-import { formatClock, formatClockRange, formatHoursMinutes, formatHoursShort, FREE_TODAY_HEADING, toTimeInput } from "./format";
+import { formatClock, formatHoursShort, FREE_TODAY_HEADING, toTimeInput } from "./format";
+import { dayFreeSlots, dayFreeView, freeMinutesLabel as sharedFreeMinutesLabel } from "./dayFree";
 import {
-  calculateFreeTime,
   createTaskPlan,
 } from "./planning";
 import { isExamTask, nightBeforeKey } from "./freeWindows";
@@ -44,7 +44,6 @@ export type DayDot = "red" | "amber" | "orange" | "green" | "gray";
 export type HomeworkBadge = "Urgent" | "Soon" | "OK";
 
 const EVENING_START = 18 * 60;
-const EVENING_END = 22 * 60;
 
 export function hoursNice(minutes: number): string {
   const rounded = Math.round(Math.max(0, minutes) / 30) / 2;
@@ -70,45 +69,24 @@ export function travelSummary(before: number, after: number): string | undefined
   return `+ ${after} min after`;
 }
 
-export function dayFreeMinutes(state: AppState, day: Date): number {
-  return dayFreeSpans(state, day).reduce((sum, span) => sum + span.minutes, 0);
-}
-
-function firstEveningSlot(state: AppState, day: Date) {
-  const slots = dayFreeSpans(state, day)
-    .map((slot) => ({
-      startMin: Math.max(slot.startMin, EVENING_START),
-      endMin: Math.min(slot.endMin, EVENING_END),
-    }))
-    .map((slot) => ({ ...slot, minutes: slot.endMin - slot.startMin }))
-    .filter((slot) => slot.minutes >= 20)
-    .sort((a, b) => b.minutes - a.minutes);
-  return slots[0] ?? null;
+export function dayFreeMinutes(state: AppState, day: Date, now = new Date()): number {
+  return dayFreeView(state, day, now).minutes;
 }
 
 /** Next workable start tonight (evening first), as minutes from midnight. */
 export function suggestedStudyStartMin(state: AppState, now = new Date()): number | null {
   const day = startOfDay(now);
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-  const free = dayFreeSpans(state, day, now);
+  const free = dayFreeSlots(state, day, now);
   const evening = free
     .map((slot) => ({
-      startMin: Math.max(slot.startMin, EVENING_START, nowMin),
-      endMin: Math.min(slot.endMin, EVENING_END),
+      startMin: Math.max(slot.startMin, EVENING_START),
+      endMin: slot.endMin,
+      minutes: slot.endMin - Math.max(slot.startMin, EVENING_START),
     }))
-    .map((slot) => ({ ...slot, minutes: slot.endMin - slot.startMin }))
     .filter((slot) => slot.minutes >= 20)
     .sort((a, b) => a.startMin - b.startMin);
   if (evening[0]) return evening[0].startMin;
-  const next = free
-    .map((slot) => ({
-      startMin: Math.max(slot.startMin, nowMin),
-      endMin: slot.endMin,
-    }))
-    .map((slot) => ({ ...slot, minutes: slot.endMin - slot.startMin }))
-    .filter((slot) => slot.minutes >= 20)
-    .sort((a, b) => a.startMin - b.startMin);
-  return next[0]?.startMin ?? null;
+  return free.filter((slot) => slot.minutes >= 20).sort((a, b) => a.startMin - b.startMin)[0]?.startMin ?? null;
 }
 
 /** "6" or "6:30" for spoken suggestions. */
@@ -119,19 +97,6 @@ export function speakCasualClock(startMin: number): string {
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
   if (minutes === 0) return String(hour12);
   return formatClock(toTimeInput(rounded)).replace(/\s*(AM|PM)/i, "").trim();
-}
-
-/** Same free slots as Today's schedule: after school/activities, including travel, no extra pad. */
-function dayFreeSpans(state: AppState, day: Date, clock?: Date) {
-  const now = clock ?? startOfDay(day);
-  return calculateFreeTime(state, day, {
-    now,
-    includeWorkBlocks: false,
-  }).map((slot) => ({
-    startMin: slot.startMin,
-    endMin: slot.endMin,
-    minutes: slot.minutes,
-  }));
 }
 
 export function dueDayWord(iso: string, now = new Date()): string {
@@ -185,16 +150,15 @@ export function studyStreak(state: AppState, now = new Date()): number {
 
 export function tonightWindow(state: AppState, now = new Date()) {
   const day = startOfDay(now);
-  const free = dayFreeSpans(state, day, now);
-  const total = free.reduce((sum, span) => sum + span.minutes, 0);
+  const view = dayFreeView(state, day, now);
+  const free = view.slots;
+  const total = view.minutes;
   const longest = [...free].sort((a, b) => b.minutes - a.minutes)[0] ?? {
-    startMin: EVENING_START,
-    endMin: EVENING_END,
+    startMin: 0,
+    endMin: 0,
     minutes: 0,
   };
-  const rangeLabels = free.length
-    ? free.map((span) => formatClockRange(span.startMin, span.endMin))
-    : [formatClockRange(EVENING_START, EVENING_END)];
+  const rangeLabels = view.rangeLabels;
   const rangeLabel = rangeLabels.join(". ");
   const upcoming = [...state.tasks]
     .filter(
@@ -211,7 +175,7 @@ export function tonightWindow(state: AppState, now = new Date()) {
     startMin: longest.startMin,
     endMin: longest.endMin,
     minutes: total,
-    hoursLabel: formatHoursMinutes(total),
+    hoursLabel: view.hoursLabel,
     rangeLabel,
     rangeLabels,
     heroLine,
@@ -324,8 +288,8 @@ export function homeworkConflictForDay(state: AppState, day: Date, now = new Dat
       toISODate(new Date(task.dueAt)) === toISODate(day),
   );
   if (dueToday.length === 0) return null;
-  const evening = firstEveningSlot(state, day);
-  const free = evening ? evening.endMin - evening.startMin : 0;
+  const evening = dayFreeSlots(state, day, now).sort((a, b) => b.minutes - a.minutes)[0];
+  const free = evening ? evening.minutes : 0;
   const needed = dueToday.reduce(
     (sum, task) => sum + remainingMinutes(task, state.studySessions ?? []),
     0,
@@ -388,20 +352,24 @@ export function activityChipsForDay(state: AppState, day: Date): MonthChip[] {
 }
 
 export function freeMinutesLabel(minutes: number): string {
-  return `${hoursNice(minutes)} free`;
+  return sharedFreeMinutesLabel(minutes);
 }
 
-export function weekStudyWindows(state: AppState, monday: Date) {
+export function weekStudyWindows(state: AppState, monday: Date, now = new Date()) {
   return weekDays(monday)
-    .map((day) => {
-      const slot = firstEveningSlot(state, day);
-      if (!slot || slot.minutes < 60) return null;
-      return {
-        key: toISODate(day),
-        label: `${formatWeekdayLong(weekday(day))} evening · ${hoursNice(slot.minutes)} free`,
-      };
-    })
-    .filter((item): item is { key: string; label: string } => item != null);
+    .flatMap((day) => {
+      const view = dayFreeView(state, day, now);
+      if (view.minutes < 15) return [];
+      const ranges = view.rangeLabels.join(". ");
+      return [
+        {
+          key: toISODate(day),
+          label: ranges
+            ? `${formatWeekdayLong(weekday(day))} · ${view.hoursLabel} free · ${ranges}`
+            : `${formatWeekdayLong(weekday(day))} · ${view.hoursLabel} free`,
+        },
+      ];
+    });
 }
 
 export function isOpenCalendarDay(state: AppState, day: Date): boolean {

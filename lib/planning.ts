@@ -1,3 +1,4 @@
+import { dayFreeView } from "./dayFree";
 import { formatClock, formatDuration, FREE_TODAY_HEADING } from "./format";
 import { overflowForTask, overflowList, overflowReminders } from "./overflow";
 import { windowsForTask } from "./placeStudyPlan";
@@ -1824,7 +1825,17 @@ export function generateDeadlineReminders(
 ): PlanningNotification[] {
   const dateKey = toISODate(now);
   const notes: PlanningNotification[] = [];
-  const tonight = calculateFreeTime(state, startOfDay(now), { now }).sort((a, b) => b.minutes - a.minutes)[0];
+  const tonightSlot = dayFreeView(state, startOfDay(now), now).slots.sort((a, b) => b.minutes - a.minutes)[0];
+  const tonight: FreeSlot | undefined = tonightSlot
+    ? {
+        date: startOfDay(now),
+        dateKey,
+        startMin: tonightSlot.startMin,
+        endMin: tonightSlot.endMin,
+        minutes: tonightSlot.minutes,
+        size: tonightSlot.minutes >= 60 ? "long" : tonightSlot.minutes >= 30 ? "medium" : "short",
+      }
+    : undefined;
   const resolvedPlans = plans ?? buildReservedSchedule(state, now);
   const planById = new Map(resolvedPlans.map((plan) => [plan.task.id, plan]));
 
@@ -1927,24 +1938,26 @@ export function generateFreeTimeNotifications(
   now = new Date(),
 ): PlanningNotification[] {
   const dateKey = toISODate(now);
+  const free = dayFreeView(state, startOfDay(now), now);
+  if (free.minutes < 30) return [];
   const action = getTodayActionPlan(state, now);
-  if (!action || action.slot.minutes < 30) return [];
-  const lines = action.uses
+  const longest = [...free.slots].sort((a, b) => b.minutes - a.minutes)[0];
+  const lines = action?.uses
     .map((use) => `${use.emoji} ${use.title} — ${formatDuration(use.minutes)}`)
     .join(" ");
   const leftover =
-    action.leftoverMinutes >= 15
-      ? ` You still have ${formatDuration(action.leftoverMinutes)} free.`
+    free.minutes >= 15
+      ? ` You still have ${free.hoursLabel} free.`
       : " You’re done for tonight. 👍";
   return [
     {
-      id: `freetime:${dateKey}:${action.slot.startMin}`,
+      id: `freetime:${dateKey}:${longest?.startMin ?? 0}`,
       kind: "freetime",
-      urgency: action.slot.size === "long" ? "opportunity" : "upcoming",
-      title: `🟢 ${action.headline}`,
+      urgency: longest && longest.minutes >= 60 ? "opportunity" : "upcoming",
+      title: `🟢 ${FREE_TODAY_HEADING} ${free.rangeLabels.join(". ")}`,
       message: lines
         ? `Use it like this: ${lines}.${leftover}`
-        : `${action.sizeLabel}. No open work to fill it — you’re ahead.`,
+        : `${free.hoursLabel} free. No open work to fill it — you’re ahead.`,
     },
   ];
 }
