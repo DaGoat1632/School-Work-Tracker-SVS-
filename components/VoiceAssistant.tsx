@@ -14,6 +14,7 @@ import { DuplicateTaskModal } from "@/components/DuplicateTaskModal";
 import { IconMic } from "@/components/Icons";
 import { isDueDateTimePast, PAST_DUE_VOICE_MESSAGE } from "@/lib/due";
 import { duplicateTaskMessage, findDuplicateTask } from "@/lib/duplicateTask";
+import { activityTimeConflicts } from "@/lib/displaceStudy";
 import { detectTimeConflicts } from "@/lib/planning";
 import { canSpeak, speakText, stopSpeaking, unlockAudio } from "@/lib/speech";
 import { withSuggestedProjectSteps } from "@/lib/projectSteps";
@@ -149,12 +150,15 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
       let message = intent.reply;
       if (intent.kind === "add_event") {
         const titles = Object.fromEntries(state.tasks.map((task) => [task.id, task.title]));
-        const hits = detectTimeConflicts(
-          intent.event,
-          state.events,
-          state.studySessions,
-          new Date(),
-          titles,
+        const hits = activityTimeConflicts(
+          detectTimeConflicts(
+            intent.event,
+            state.events,
+            state.studySessions,
+            new Date(),
+            titles,
+          ),
+          intent.event.id,
         );
         addEvent(intent.event);
         if (hits[0]) {
