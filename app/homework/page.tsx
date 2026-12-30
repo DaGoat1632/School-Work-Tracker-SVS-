@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HydrateGate } from "@/components/HydrateGate";
 import { HomeworkSessionList } from "@/components/HomeworkSessionList";
 import { MoveDuePanel } from "@/components/MoveDuePanel";
@@ -120,7 +120,7 @@ function TaskEditForm({
   task: Task;
   focusField?: string | null;
   onCancel: () => void;
-  onSave: (patch: Partial<Task>) => void;
+  onSave: (patch: Partial<Task>, base: Task) => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const [className, setClassName] = useState(task.className);
@@ -130,6 +130,7 @@ function TaskEditForm({
   const [difficulty, setDifficulty] = useState<Difficulty>(task.difficulty);
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
   const [steps, setSteps] = useState<ProjectStep[]>(task.steps ?? []);
+  const baseTask = useRef(task);
   const editingSteps = isProjectTask(task) || steps.length > 0;
 
   const dueUnchanged = toDateTimeLocal(task.dueAt) === dueAt;
@@ -166,7 +167,7 @@ function TaskEditForm({
       ...(nextSteps && (nextSteps.length > 0 || (task.steps?.length ?? 0) > 0)
         ? { steps: nextSteps }
         : {}),
-    });
+    }, baseTask.current);
   }
 
   return (
@@ -305,7 +306,7 @@ function TaskCard({
   onViewPlan: () => void;
   onEdit: () => void;
   onCancelEdit: () => void;
-  onSave: (patch: Partial<Task>) => void;
+  onSave: (patch: Partial<Task>, base: Task) => void;
   onAskRemove: () => void;
   onMoveDue: () => void;
   onCancelMove: () => void;
@@ -546,13 +547,13 @@ function HomeworkPageBody() {
           setEditingId(null);
           setEditField(null);
         }}
-        onSave={(patch) => {
+        onSave={(patch, base) => {
           const needsPlan =
             Boolean(patch.dueAt && patch.dueAt !== task.dueAt) ||
             Boolean(
               patch.estimatedMinutes != null && patch.estimatedMinutes !== task.estimatedMinutes,
             );
-          updateTask(task.id, patch);
+          if (!updateTask(task.id, patch, base)) return;
           setEditingId(null);
           setEditField(null);
           if (needsPlan && !task.steps?.length && !patch.steps?.length) {

@@ -175,6 +175,45 @@ textarea {
   font-size: 0.95rem;
 }
 
+.status-banners {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.offline-banner,
+.save-fail-banner {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  background: var(--soon-bg);
+  color: var(--ink);
+}
+
+.save-fail-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--urgent-bg);
+}
+
+.save-fail-banner p {
+  margin: 0;
+}
+
+.conflict-version {
+  margin: 0 0 0.65rem;
+  font-size: 0.85rem;
+}
+
+.conflict-version strong {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
 .voice-confirm {
   display: grid;
   gap: 10px;

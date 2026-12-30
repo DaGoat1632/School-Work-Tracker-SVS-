@@ -168,6 +168,8 @@ export type AppState = {
   completePromptTaskId: string | null;
   sessionDonePromptId: string | null;
   extraStudyMinutesByDate?: Record<string, number>;
+  deletedTaskIds?: string[];
+  deletedEventIds?: string[];
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {

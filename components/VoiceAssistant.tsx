@@ -17,6 +17,7 @@ import { END_AFTER_START_VOICE_MESSAGE, eventEndIsAfterStart } from "@/lib/event
 import { duplicateTaskMessage, findDuplicateTask } from "@/lib/duplicateTask";
 import { activityTimeConflicts } from "@/lib/displaceStudy";
 import { detectTimeConflicts } from "@/lib/planning";
+import { OFFLINE_LEO_MESSAGE } from "@/lib/persist";
 import { canSpeak, speakText, stopSpeaking, unlockAudio } from "@/lib/speech";
 import { withSuggestedProjectSteps } from "@/lib/projectSteps";
 import { useStore } from "@/lib/store";
@@ -149,6 +150,13 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
       speakingRef.current = false;
       setSpeaking(false);
       setVoiceUnavailable(false);
+      return;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      speakingRef.current = false;
+      setSpeaking(false);
+      setVoiceUnavailable(true);
+      setReply(`${message} ${OFFLINE_LEO_MESSAGE}`);
       return;
     }
     speakingRef.current = true;
@@ -379,6 +387,11 @@ function VoicePanel({ onClose }: { onClose: () => void }) {
 
   function startListening(isRetry = false) {
     if (speakingRef.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setReply(OFFLINE_LEO_MESSAGE);
+      window.setTimeout(() => typedRef.current?.focus(), 0);
+      return;
+    }
     const Ctor = speechCtor();
     if (!Ctor) {
       setSupported(false);
