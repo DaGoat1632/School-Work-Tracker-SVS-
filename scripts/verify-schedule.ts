@@ -147,10 +147,10 @@ const fixture = state({
 });
 
 const key = toISODate(tuesday);
-const built = buildDaySchedule(key, fixture);
+const built = buildDaySchedule(key, fixture, tuesday);
 const home = scheduleForHome(fixture, tuesday);
-const week = scheduleForWeekPanel(fixture, tuesday);
-const month = scheduleForMonthPanel(fixture, tuesday);
+const week = scheduleForWeekPanel(fixture, tuesday, tuesday);
+const month = scheduleForMonthPanel(fixture, tuesday, tuesday);
 
 assert(
   "same rows from home, week, and month",
@@ -805,7 +805,7 @@ assert(
 const tuesdayHome = new Date(2026, 11, 22, 12, 0, 0);
 const seed = createSeedState();
 const tonight = tonightWindow(seed, tuesdayHome);
-const scheduleFree = buildDaySchedule(toISODate(tuesdayHome), seed)
+const scheduleFree = buildDaySchedule(toISODate(tuesdayHome), seed, tuesdayHome)
   .rows.filter((row) => row.kind === "free")
   .reduce((sum, row) => sum + Math.max(0, (row.end ?? 0) - (row.start ?? 0)), 0);
 assert("home free minutes match today's free rows", tonight.minutes === scheduleFree, `${tonight.minutes} vs ${scheduleFree}`);
@@ -815,12 +815,16 @@ assert("home free is not snapped to 3:30–4:00", !tonight.rangeLabel.includes("
 assert("home free is 4h 35m", tonight.hoursLabel === "4h 35m" && tonight.minutes === 275, `${tonight.hoursLabel} ${tonight.minutes}`);
 assert("banner skips past-due work", tonight.heroLine.includes("History essay draft") && tonight.heroLine.includes("in 7 days"), tonight.heroLine);
 assert("banner does not suggest chemistry", !/chemistry/i.test(tonight.heroLine), tonight.heroLine);
-const eveningChip = weekStudyWindows(seed, viewedWeekMonday(undefined, tuesdayHome)).find((item) =>
+const eveningChip = weekStudyWindows(seed, viewedWeekMonday(undefined, tuesdayHome), tuesdayHome).find((item) =>
   item.label.startsWith("Tuesday"),
 );
 assert(
-  "Tuesday evening free starts after soccer ends",
-  Boolean(eveningChip && /3\.5h free|3h 30m free/.test(eveningChip.label)),
+  "Tuesday free windows match Home",
+  Boolean(
+    eveningChip &&
+      eveningChip.label.includes(tonight.hoursLabel) &&
+      tonight.rangeLabels.every((range) => eveningChip.label.includes(range)),
+  ),
   eveningChip?.label ?? "missing",
 );
 

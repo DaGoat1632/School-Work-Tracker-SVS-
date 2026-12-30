@@ -1,11 +1,13 @@
 "use client";
 
+import { dayFreeView } from "@/lib/dayFree";
 import { getCoachDayPlan, tasksDueOnDay } from "@/lib/planning";
 import { eventColor } from "@/lib/labels";
 import type { DayColumn } from "@/lib/plan";
 import {
   formatClock,
   formatDuration,
+  formatHoursMinutes,
   hourLabel,
   minutesOf,
 } from "@/lib/format";
@@ -128,7 +130,9 @@ function DayTimeline({
   compact?: boolean;
 }) {
   const { state, toggleBlockDone } = useStore();
-  const coach = getCoachDayPlan(state, column.day);
+  const now = new Date();
+  const coach = getCoachDayPlan(state, column.day, now);
+  const free = dayFreeView(state, column.day, now);
   const items = buildItems(column, state);
   const workMinutes = coach.workMinutes;
   const hours = Array.from(
@@ -148,7 +152,7 @@ function DayTimeline({
         </div>
         <div className="text-right text-sm">
           <p style={{ color: "var(--ok)", fontWeight: 650 }}>
-            {formatDuration(coach.freeMinutes)} free
+            {formatHoursMinutes(free.minutes)} free
           </p>
           <p className="text-[var(--ink-soft)]">
             {workMinutes > 0

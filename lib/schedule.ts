@@ -1,7 +1,8 @@
+import { dayFreeSlots } from "./dayFree";
 import { formatClock } from "./format";
 import { studyCardTitle } from "./plannedWork";
-import { calculateFreeTime, findConflicts, occupanciesForEvent } from "./planning";
-import { isWeekend, minutesFromMidnight, parseISODate, startOfDay, toISODate } from "./time";
+import { findConflicts, occupanciesForEvent } from "./planning";
+import { isWeekend, minutesFromMidnight, parseISODate, toISODate } from "./time";
 import { commuteToEvent, eventsOnDaySorted, locationHint, mapsRouteUrl } from "./travel";
 import type { AppState, EventCategory, FixedEvent, StudySession, Task } from "./types";
 
@@ -128,43 +129,11 @@ function travelLeg(
   return { startMin, endMin: startMin + Math.max(0, minutes), minutes, ...extra };
 }
 
-function punchBusy(
-  slots: { startMin: number; endMin: number; minutes: number }[],
-  busy: { startMin: number; endMin: number }[],
-) {
-  let open = slots.map((slot) => ({ ...slot }));
-  for (const block of busy) {
-    const next: { startMin: number; endMin: number; minutes: number }[] = [];
-    for (const slot of open) {
-      if (block.endMin <= slot.startMin || block.startMin >= slot.endMin) {
-        next.push(slot);
-        continue;
-      }
-      if (block.startMin > slot.startMin) {
-        next.push({
-          startMin: slot.startMin,
-          endMin: block.startMin,
-          minutes: block.startMin - slot.startMin,
-        });
-      }
-      if (block.endMin < slot.endMin) {
-        next.push({
-          startMin: block.endMin,
-          endMin: slot.endMin,
-          minutes: slot.endMin - block.endMin,
-        });
-      }
-    }
-    open = next.filter((slot) => slot.minutes >= 15);
-  }
-  return open;
-}
-
 function dueTitle(task: Task): string {
   return `Due: ${task.title}, ${formatClock(new Date(task.dueAt))}`;
 }
 
-export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
+export function buildDaySchedule(dayKey: string, state: AppState, now = new Date()): DaySchedule {
   const day = parseISODate(dayKey);
   if (!day) return { rows: [], freeMinutes: 0 };
 
@@ -246,14 +215,7 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
     });
   }
 
-  const freeSlots = punchBusy(
-    calculateFreeTime(state, day, { includeWorkBlocks: false, now: startOfDay(day) }).map((slot) => ({
-      startMin: slot.startMin,
-      endMin: slot.endMin,
-      minutes: slot.minutes,
-    })),
-    liveSessions.map((session) => ({ startMin: session.startMin, endMin: session.endMin })),
-  );
+  const freeSlots = dayFreeSlots(state, day, now);
   for (const slot of freeSlots) {
     timed.push({
       id: `free-${dayKey}-${slot.startMin}`,
@@ -286,13 +248,13 @@ export function buildDaySchedule(dayKey: string, state: AppState): DaySchedule {
 }
 
 export function scheduleForHome(state: AppState, now = new Date()): DaySchedule {
-  return buildDaySchedule(toISODate(now), state);
+  return buildDaySchedule(toISODate(now), state, now);
 }
 
-export function scheduleForWeekPanel(state: AppState, day: Date): DaySchedule {
-  return buildDaySchedule(toISODate(day), state);
+export function scheduleForWeekPanel(state: AppState, day: Date, now = new Date()): DaySchedule {
+  return buildDaySchedule(toISODate(day), state, now);
 }
 
-export function scheduleForMonthPanel(state: AppState, day: Date): DaySchedule {
-  return buildDaySchedule(toISODate(day), state);
+export function scheduleForMonthPanel(state: AppState, day: Date, now = new Date()): DaySchedule {
+  return buildDaySchedule(toISODate(day), state, now);
 }

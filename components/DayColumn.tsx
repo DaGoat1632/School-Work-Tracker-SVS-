@@ -146,7 +146,8 @@ export function DayColumn({
   size?: "week" | "day";
 }) {
   const { state } = useStore();
-  const schedule = scheduleForWeekPanel(state, day);
+  const now = new Date();
+  const schedule = scheduleForWeekPanel(state, day, now);
   const overlaps = listDayOverlaps(toISODate(day), state);
   const conflictIds = new Set(overlaps.flatMap((hit) => [hit.leftId, hit.rightId]));
   const cards = schedule.rows.filter((row) => row.kind !== "free");

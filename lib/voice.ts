@@ -1,11 +1,10 @@
 import { isDueDateTimePast, isPastDue, PAST_DUE_VOICE_MESSAGE } from "./due";
 import { END_AFTER_START_VOICE_MESSAGE, eventEndIsAfterStart } from "./eventTimes";
 import { duplicateTaskMessage, findDuplicateTask } from "./duplicateTask";
-import { formatClockRange } from "./format";
+import { formatClockRange, formatHoursMinutes } from "./format";
 import {
   dayFreeMinutes,
   FREE_TODAY_HEADING,
-  hoursNice,
   speakCasualClock,
   suggestedStudyStartMin,
   tonightWindow,
@@ -91,8 +90,8 @@ const WORD_HOURS: Record<string, number> = {
 export function buildVoiceContext(state: AppState, now = new Date()): VoiceContext {
   const tonight = tonightWindow(state, now);
   const week = weekDays(now).map((day) => {
-    const minutes = dayFreeMinutes(state, day);
-    return `${formatWeekdayLong(weekday(day))} ${hoursNice(minutes)}`;
+    const minutes = dayFreeMinutes(state, day, now);
+    return `${formatWeekdayLong(weekday(day))} ${formatHoursMinutes(minutes)}`;
   });
   return {
     name: state.preferences.studentName || "there",
@@ -333,13 +332,13 @@ function answerQuestion(text: string, state: AppState, now: Date): VoiceIntent {
   if (/\bfree time\b/.test(text) || /\bhow much free\b/.test(text) || /\bhow free\b/.test(text)) {
     if (/\bweek\b/.test(text)) {
       const parts = weekDays(now).map((day) => {
-        const minutes = dayFreeMinutes(state, day);
-        return `${formatWeekdayLong(weekday(day))} ${hoursNice(minutes)}`;
+        const minutes = dayFreeMinutes(state, day, now);
+        return `${formatWeekdayLong(weekday(day))} ${formatHoursMinutes(minutes)}`;
       });
-      const total = weekDays(now).reduce((sum, day) => sum + dayFreeMinutes(state, day), 0);
+      const total = weekDays(now).reduce((sum, day) => sum + dayFreeMinutes(state, day, now), 0);
       return {
         kind: "answer",
-        reply: `This week you have about ${hoursNice(total)} free after school and activities. ${parts.join(", ")}.`,
+        reply: `This week you have about ${formatHoursMinutes(total)} free after school and activities. ${parts.join(", ")}.`,
       };
     }
     const tonight = tonightWindow(state, now);
