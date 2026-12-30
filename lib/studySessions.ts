@@ -1,3 +1,4 @@
+import { sessionHasStarted, sessionIsInFuture } from "./due";
 import type { AppState, StudySession, Task } from "./types";
 
 export function sessionMinutes(session: Pick<StudySession, "startMin" | "endMin">): number {
@@ -238,6 +239,7 @@ export function carrySessionProgress(
       completed: Boolean(prior.completed),
       skipped: Boolean(prior.skipped),
       parkedByComplete: Boolean(prior.parkedByComplete),
+      missedRelocated: Boolean(prior.missedRelocated),
     };
   });
 }
@@ -252,6 +254,37 @@ export function keepCompletedReplaceOpen(
     ...sessions.filter((session) => session.taskId === taskId && session.completed),
     ...nextOpen,
   ];
+}
+
+export function sessionIsLive(
+  session: Pick<StudySession, "dateKey" | "startMin" | "endMin" | "completed" | "skipped"> & {
+    parkedByComplete?: boolean;
+  },
+  now = new Date(),
+): boolean {
+  if (session.completed || session.skipped || session.parkedByComplete) return false;
+  return sessionHasStarted(session, now) && sessionIsInFuture(session, now);
+}
+
+export function keepDoneAndLiveReplaceOpen(
+  sessions: StudySession[],
+  taskId: string,
+  nextOpen: StudySession[],
+  now = new Date(),
+): StudySession[] {
+  return [
+    ...sessions.filter((session) => session.taskId !== taskId),
+    ...sessions.filter(
+      (session) =>
+        session.taskId === taskId &&
+        (session.completed || session.parkedByComplete || sessionIsLive(session, now)),
+    ),
+    ...nextOpen,
+  ];
+}
+
+export function taskHasMissedLock(taskId: string, sessions: StudySession[]): boolean {
+  return sessions.some((session) => session.taskId === taskId && session.missedRelocated && session.skipped);
 }
 
 export function requestCompleteConfirm(state: AppState, taskId: string): AppState {

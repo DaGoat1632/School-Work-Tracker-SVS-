@@ -1,11 +1,11 @@
 import { studySessionsFromPlan } from "./aiStudyPlan";
 import { formatClock, toTimeInput } from "./format";
-import { sessionHasStarted } from "./due";
+import { sessionHasStarted, sessionIsInFuture } from "./due";
 import { doesntFitMessage } from "./overflow";
 import { committedStepMinutes, keepStartedProjectSessions } from "./plannedWork";
 import type { FreeWindow } from "./freeWindows";
 import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
-import { sessionHoldsTime, sessionMinutes } from "./studySessions";
+import { sessionHoldsTime, sessionMinutes, taskHasMissedLock } from "./studySessions";
 import { addDays, combineDateAndTime, startOfDay, toISODate, uid } from "./time";
 import { parseDueDate, wallFromDate } from "./wallClock";
 import type { AppState, ProjectStep, StudySession, Task, Warning } from "./types";
@@ -324,6 +324,7 @@ export function applyProjectStepPlan(state: AppState, taskId: string, now = new 
     sessions = [...sessions, ...generated];
     after = lastHeldEnd(sessions, step.id) ?? after;
     let leftover = Math.max(0, step.estimatedMinutes - committedStepMinutes(step.id, sessions));
+    if (taskHasMissedLock(taskId, sessions)) leftover = 0;
     while (leftover >= 15) {
       const open = windowsAfter(
         windowsForTask({
@@ -428,6 +429,10 @@ export function applyEditedProjectSteps(
     .filter((session) => {
       if (session.taskId !== taskId) return true;
       if (session.completed || session.parkedByComplete) return true;
+      if (session.skipped && session.missedRelocated) return true;
+      if (patch.dueAt && patch.dueAt !== previous.dueAt) {
+        return sessionHasStarted(session, now) && sessionIsInFuture(session, now);
+      }
       return Boolean(session.stepId && stepIds.has(session.stepId));
     })
     .map((session) => {

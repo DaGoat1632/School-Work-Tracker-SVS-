@@ -1,16 +1,27 @@
 import { studySessionsFromPlan } from "./aiStudyPlan";
-import { isPastDue } from "./due";
-import { formatClock, toTimeInput } from "./format";
+import { isPastDue, sessionIsInFuture } from "./due";
+import { formatClock, formatClockRange, toTimeInput } from "./format";
 import { preferredStudyStart } from "./freeWindows";
 import { buildLocalStudyPlan, ensurePlacedPlan, windowsForTask } from "./placeStudyPlan";
 import { findConflicts } from "./planning";
 import {
   keepCompletedReplaceOpen,
+  keepDoneAndLiveReplaceOpen,
   remainingMinutes,
   sessionHoldsTime,
+  sessionMinutes,
+  unscheduledMinutes,
 } from "./studySessions";
-import { addDays, startOfDay, toISODate } from "./time";
+import { addDays, formatDayLabel, parseISODate, startOfDay, toISODate } from "./time";
 import type { AppState, StudySession, Task, Warning } from "./types";
+
+let relocateNotices: string[] = [];
+
+export function consumeRelocateNotices(): string[] {
+  const next = relocateNotices;
+  relocateNotices = [];
+  return next;
+}
 
 function clocks(session: StudySession, startMin: number, endMin: number, day: string, date: string, dateKey: string): StudySession {
   return {
@@ -151,4 +162,131 @@ export function placedWindowsForTask(state: AppState, task: Task, now = new Date
     preferences: state.preferences,
     extraStudyMinutesByDate: state.extraStudyMinutesByDate,
   });
+}
+
+function placeOpenMinutes(state: AppState, task: Task, sessions: StudySession[], now: Date): StudySession[] {
+  const left = unscheduledMinutes(task, sessions);
+  if (left < 15) return sessions;
+  const windows = windowsForTask({
+    task,
+    events: state.events,
+    studySessions: sessions,
+    tasks: state.tasks,
+    now,
+    includeOwnSessions: true,
+    preferences: state.preferences,
+    extraStudyMinutesByDate: state.extraStudyMinutesByDate,
+  });
+  const planTask = { ...task, remainingMinutes: left, estimatedMinutes: left };
+  const placed = ensurePlacedPlan(planTask, buildLocalStudyPlan(planTask, windows, now), windows, now);
+  const generated = placed.plan.length ? studySessionsFromPlan(task.id, placed, windows, task.dueAt) : [];
+  return keepDoneAndLiveReplaceOpen(sessions, task.id, generated, now);
+}
+
+/** Drop unfinished future sittings for a due-date change, keep done (and live) work, replan the rest. */
+export function replanOpenWorkForDueChange(state: AppState, taskId: string, now = new Date()): AppState {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || task.completed) return state;
+  const kept = keepDoneAndLiveReplaceOpen(state.studySessions ?? [], taskId, [], now);
+  const nextSessions = placeOpenMinutes(state, task, kept, now);
+  const mine = nextSessions.filter((session) => session.taskId === taskId && sessionHoldsTime(session));
+  return {
+    ...state,
+    studySessions: nextSessions,
+    tasks: state.tasks.map((item) =>
+      item.id === taskId
+        ? {
+            ...item,
+            planAddedToSchedule: mine.length > 0,
+            remainingMinutes: remainingMinutes(item, nextSessions),
+          }
+        : item,
+    ),
+  };
+}
+
+function missedMoveNotice(title: string, session: StudySession, now: Date): string {
+  const day = parseISODate(session.dateKey);
+  const when = day ? formatDayLabel(day, now) : session.date;
+  return `${title} study moved to ${when}, ${formatClockRange(session.startMin, session.endMin)}.`;
+}
+
+function nextSlotForMissed(
+  state: AppState,
+  task: Task,
+  sessions: StudySession[],
+  need: number,
+  now: Date,
+): { dateKey: string; day: string; date: string; startMin: number; endMin: number } | null {
+  const windows = windowsForTask({
+    task,
+    events: state.events,
+    studySessions: sessions,
+    tasks: state.tasks,
+    now,
+    includeOwnSessions: true,
+    preferences: state.preferences,
+    extraStudyMinutesByDate: state.extraStudyMinutesByDate,
+  });
+  const window = windows.find((item) => {
+    let startMin = Math.max(item.startMin, preferredStudyStart(item));
+    if (startMin + 15 > item.endMin) startMin = item.startMin;
+    return item.endMin - startMin >= need;
+  });
+  if (!window) return null;
+  let startMin = Math.max(window.startMin, preferredStudyStart(window));
+  if (startMin + need > window.endMin) startMin = window.startMin;
+  if (window.endMin - startMin < need) return null;
+  return {
+    dateKey: window.dateKey,
+    day: window.day,
+    date: window.date,
+    startMin,
+    endMin: startMin + need,
+  };
+}
+
+/**
+ * When a sitting's end time has passed without Done, move that unfinished time once
+ * to the next free slot before due. If it cannot fit, skip it so overflow choices show.
+ */
+export function relocateMissedBlocks(state: AppState, now = new Date()): AppState {
+  const notices: string[] = [];
+  let sessions = [...(state.studySessions ?? [])];
+  const missed = sessions
+    .filter((session) => {
+      if (!sessionHoldsTime(session) || session.missedRelocated) return false;
+      if (sessionIsInFuture(session, now)) return false;
+      const task = state.tasks.find((item) => item.id === session.taskId);
+      return Boolean(task && !task.completed && !isPastDue(task.dueAt, now));
+    })
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.startMin - b.startMin);
+
+  for (const session of missed) {
+    const task = state.tasks.find((item) => item.id === session.taskId);
+    if (!task) continue;
+    const need = sessionMinutes(session);
+    const without = sessions.filter((item) => item.id !== session.id);
+    if (need < 15) {
+      sessions = [...without, { ...session, skipped: true, missedRelocated: true }];
+      continue;
+    }
+    const slot = nextSlotForMissed(state, task, without, need, now);
+    if (!slot) {
+      sessions = [...without, { ...session, skipped: true, missedRelocated: true }];
+      continue;
+    }
+    const moved = clocks(session, slot.startMin, slot.endMin, slot.day, slot.date, slot.dateKey);
+    moved.missedRelocated = true;
+    sessions = [...without, moved];
+    notices.push(missedMoveNotice(task.title, moved, now));
+  }
+
+  if (notices.length) relocateNotices = [...relocateNotices, ...notices];
+  if (sessions === state.studySessions) return state;
+  const same =
+    sessions.length === (state.studySessions ?? []).length &&
+    sessions.every((session, index) => session === (state.studySessions ?? [])[index]);
+  if (same) return state;
+  return { ...state, studySessions: sessions };
 }

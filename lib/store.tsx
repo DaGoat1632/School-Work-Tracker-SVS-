@@ -12,7 +12,14 @@ import {
 import { snapStudyClockMins, formatClock, toTimeInput } from "./format";
 import { planFromStudySessions, studySessionsFromPlan } from "./aiStudyPlan";
 import { ensurePlacedPlan } from "./placeStudyPlan";
-import { placedWindowsForTask, replanLaterDueStudy, restoreOpenSessionsOrWarn } from "./replanStudy";
+import {
+  consumeRelocateNotices,
+  placedWindowsForTask,
+  replanLaterDueStudy,
+  replanOpenWorkForDueChange,
+  relocateMissedBlocks,
+  restoreOpenSessionsOrWarn,
+} from "./replanStudy";
 import {
   applyEditedProjectSteps,
   applyProjectStepPlan,
@@ -168,6 +175,7 @@ type StoreValue = {
   allowExtraStudy: (taskId: string) => void;
   remindOverflowRest: (taskId: string) => void;
   undoToast: string | null;
+  statusToast: string | null;
   undo: () => void;
   saveError: string | null;
   retrySave: () => void;
@@ -308,6 +316,7 @@ function loadState(): AppState {
         completed: Boolean(session.completed),
         skipped: Boolean(session.skipped),
         parkedByComplete: Boolean(session.parkedByComplete),
+        missedRelocated: Boolean(session.missedRelocated),
       })),
       tasks: (parsed.tasks ?? seed.tasks).map((task) => ({
         ...task,
@@ -327,7 +336,9 @@ function loadState(): AppState {
         migrateStaleUnscheduledPlans(withoutDroppedDemoTasks(merged)),
       ),
     );
-    const next = withSchoolHours(prepared.planReady ? runPlan(prepared) : repairSavedStudyPlan(prepared));
+    const next = withSchoolHours(
+      prepared.planReady ? runPlan(prepared) : repairSavedStudyPlan(relocateMissedBlocks(prepared)),
+    );
     return dropTombstoned(next);
   } catch {
     return seed;
@@ -338,6 +349,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(() => createSeedState());
   const [hydrated, setHydrated] = useState(false);
   const [undoToast, setUndoToast] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
+  const statusTimer = useRef<number | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ItemConflict | null>(null);
   const [wallChanges, setWallChanges] = useState<WallChange[] | null>(null);
@@ -451,6 +464,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         stateRef.current = next;
         setState(next);
         broadcast();
+        showRelocateNotices();
         return true;
       }
     }
@@ -492,14 +506,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     armUndoTimer();
   }
 
+  function showRelocateNotices() {
+    const notices = consumeRelocateNotices();
+    if (!notices.length) return;
+    if (statusTimer.current != null) window.clearTimeout(statusTimer.current);
+    setStatusToast(notices[0]);
+    statusTimer.current = window.setTimeout(() => {
+      setStatusToast(null);
+      statusTimer.current = null;
+    }, REMOVE_UNDO_MS);
+  }
+
   useEffect(() => {
     const loaded = loadState();
+    writeStoredState(loaded);
     setState(loaded);
+    stateRef.current = loaded;
+    showRelocateNotices();
     if (needsWallClockConversion(loaded)) {
       setWallChanges(listWallClockChanges(loaded));
     }
     setHydrated(true);
   }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const tick = window.setInterval(() => {
+      commit((current) => {
+        const moved = relocateMissedBlocks(current);
+        if (moved === current) return current;
+        return runPlan(moved);
+      });
+      showRelocateNotices();
+    }, 30_000);
+    return () => window.clearInterval(tick);
+  }, [hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -608,15 +649,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const sessions = hoursChanged || remainingChanged
             ? current.studySessions.filter((session) => session.taskId !== id)
             : current.studySessions;
-          return runPlan(
-            dropInvalidStudySessions({
-              ...current,
-              blocks: [],
-              warnings: [],
-              tasks,
-              studySessions: sessions,
-            }),
-          );
+          const next = dropInvalidStudySessions({
+            ...current,
+            blocks: [],
+            warnings: [],
+            tasks,
+            studySessions: sessions,
+          });
+          return runPlan(dueChanged ? replanOpenWorkForDueChange(next, id) : next);
         }, { kind: "task", id, previous: base });
       },
       toggleProjectStep: (taskId, stepId) => {
@@ -964,6 +1004,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         commit((current) => requestCompleteConfirmState(current, taskId));
       },
       undoToast,
+      statusToast,
       saveError,
       retrySave: () => {
         const recipe = lastRecipe.current;
@@ -990,7 +1031,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         skipConflictRef.current = false;
       },
     }),
-    [state, hydrated, undoToast, saveError, conflict, wallChanges],
+    [state, hydrated, undoToast, statusToast, saveError, conflict, wallChanges],
   );
 
   return (

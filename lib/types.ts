@@ -107,6 +107,8 @@ export type StudySession = {
   completed: boolean;
   skipped: boolean;
   parkedByComplete?: boolean;
+  /** This sitting already auto-moved once after its end time passed. */
+  missedRelocated?: boolean;
 };
 
 export type Task = {
