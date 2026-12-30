@@ -607,14 +607,14 @@ assert(
 const saturdayWindow = essayWindows.find((window) => window.dateKey === "2026-10-31");
 const saturdaySession = essayPlan.plan.find((session) => session.dateKey === "2026-10-31");
 assert(
-  "TEST 27 Saturday window is 9:00 AM–9:30 PM",
-  saturdayWindow?.startMin === 9 * 60 && saturdayWindow?.endMin === 21 * 60 + 30,
+  "TEST 27 Saturday window is 9:00 AM–No work after",
+  saturdayWindow?.startMin === 9 * 60 && saturdayWindow?.endMin === 22 * 60,
   `${saturdayWindow?.startMin}-${saturdayWindow?.endMin}`,
 );
 const sundayWindow = essayWindows.find((window) => window.dateKey === "2026-11-01");
 assert(
-  "TEST 27 Sunday window is 9:00 AM–9:30 PM",
-  sundayWindow?.startMin === 9 * 60 && sundayWindow?.endMin === 21 * 60 + 30,
+  "TEST 27 Sunday window is 9:00 AM–No work after",
+  sundayWindow?.startMin === 9 * 60 && sundayWindow?.endMin === 22 * 60,
   `${sundayWindow?.startMin}-${sundayWindow?.endMin}`,
 );
 

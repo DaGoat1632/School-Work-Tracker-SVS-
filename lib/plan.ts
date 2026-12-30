@@ -65,7 +65,6 @@ export function formatFreeHours(minutes: number): string {
   return `${hours.toFixed(1)}H FREE`;
 }
 
-const AFTER_SCHOOL_END = 22 * 60;
 const WEEKDAY_AFTER_SCHOOL = 15 * 60 + 10;
 const WEEKEND_AFTER_SCHOOL = 18 * 60;
 
@@ -117,7 +116,8 @@ export function weekLoad(
     const day = addDays(weekStart, i);
     const dateKey = toISODate(day);
     const windowStart = afterSchoolStart(day, state.events);
-    const windowMins = Math.max(0, AFTER_SCHOOL_END - windowStart);
+    const windowEnd = minutesFromMidnight(state.preferences.noWorkAfter);
+    const windowMins = Math.max(0, windowEnd - windowStart);
     total += windowMins;
 
     const spans: { start: number; end: number }[] = [];
@@ -127,7 +127,7 @@ export function weekLoad(
       const span = eventBusySpan(event, dayEvents[index - 1]);
       spans.push({
         start: Math.max(span.start, windowStart),
-        end: Math.min(span.end, AFTER_SCHOOL_END),
+        end: Math.min(span.end, windowEnd),
       });
     });
     for (const session of state.studySessions) {
@@ -141,7 +141,7 @@ export function weekLoad(
       }
       spans.push({
         start: Math.max(session.startMin, windowStart),
-        end: Math.min(session.endMin, AFTER_SCHOOL_END),
+        end: Math.min(session.endMin, windowEnd),
       });
     }
     busy += mergeBusyMinutes(spans);

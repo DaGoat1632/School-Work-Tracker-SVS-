@@ -1,7 +1,7 @@
 import { remainingDayBudget } from "./dayBudget";
 import { sessionHasStarted } from "./due";
 import { formatClock, toTimeInput } from "./format";
-import { getFreeWindows } from "./freeWindows";
+import { getFreeWindows, noWorkAfterMin } from "./freeWindows";
 import { occupanciesForEventsOnDay } from "./planning";
 import { sessionHoldsTime, sessionMinutes, unscheduledMinutes } from "./studySessions";
 import { minutesFromMidnight, parseISODate, uid } from "./time";
@@ -66,6 +66,7 @@ function clipOffEvents(
   for (const block of busy) {
     if (block.startMin <= start && block.endMin > start) start = block.endMin;
   }
+  if (session.startMin >= noWorkAfterMin) return null;
   const cap = noWorkAfterMin;
   const usable = (slots: { startMin: number; endMin: number }[]) =>
     slots
@@ -132,6 +133,7 @@ function fillUnscheduled(state: AppState, sessions: StudySession[], now: Date): 
         toDate: due,
         busySessions: holding,
         dueEndMin: due.getHours() * 60 + due.getMinutes(),
+        noWorkAfterMin: noWorkAfterMin(state.preferences.noWorkAfter),
       }).sort((a, b) => {
         const aOwn = ownDays.has(a.dateKey) ? 0 : 1;
         const bOwn = ownDays.has(b.dateKey) ? 0 : 1;
@@ -197,8 +199,10 @@ export function repairSavedStudyPlan(state: AppState, now = new Date()): AppStat
       return a.startMin - b.startMin;
     });
 
+  const cap = minutesFromMidnight(state.preferences.noWorkAfter);
   const accepted: StudySession[] = [];
   for (const session of open) {
+    if (session.endMin > cap || session.startMin >= cap) continue;
     const clash = accepted.some(
       (other) =>
         other.dateKey === session.dateKey &&

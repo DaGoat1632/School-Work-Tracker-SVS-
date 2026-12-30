@@ -5,6 +5,7 @@ import {
   dueIsSoon,
   getFreeWindows,
   isExamTask,
+  noWorkAfterMin,
   isWeekendWindow,
   nightBeforeKey,
   preferredStudyStart,
@@ -174,6 +175,7 @@ export function windowsForTask(input: {
     busySessions: busy,
     dueEndMin: due.getHours() * 60 + due.getMinutes(),
     excludeDateKeys: exclude,
+    noWorkAfterMin: noWorkAfterMin(input.preferences?.noWorkAfter),
   }).filter((window) => window.dateKey <= toISODate(due) && window.endMin > window.startMin);
   if (!input.preferences) return windows;
   return windows
@@ -528,7 +530,7 @@ export function ensurePlacedPlan(
     localFirst &&
     first &&
     ((todayKey && first.dateKey !== todayKey && windows[0].endMin - windows[0].startMin >= 15) ||
-      (localStart <= STUDY_EVENING + 30 && firstStart >= 21 * 60))
+      (localStart <= STUDY_EVENING + 30 && firstStart >= STUDY_EVENING + 120))
   ) {
     remapped[0] = {
       ...first,
