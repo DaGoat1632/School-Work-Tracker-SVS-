@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { InvertedTimesBanner } from "@/components/InvertedTimesBanner";
 import { ScheduleDayDetail } from "@/components/ScheduleDayDetail";
+import { useScheduleDetail } from "@/components/scheduleDetailContext";
 import { ScheduleRangeNav } from "@/components/ScheduleRangeNav";
 import { activityChipsForDay, monthGridDays } from "@/lib/overview";
 import { conflictsForDisplayedRange } from "@/lib/planning";
@@ -23,6 +24,7 @@ import {
 
 export function MonthBoard() {
   const { state } = useStore();
+  const detail = useScheduleDetail();
   const router = useRouter();
   const params = useSearchParams();
   const now = new Date();
@@ -100,25 +102,55 @@ export function MonthBoard() {
           const extra = outside ? 0 : Math.max(0, activityChipsForDay(state, cell).length - 3);
           const dot = getDayDotStatus(key, state, overlapDays.has(key));
           return (
-            <button
+            <div
               key={key}
-              type="button"
               className={`month-cell ${outside ? "out" : ""} ${key === todayKey ? "today" : ""} ${key === selectedKey ? "selected" : ""} ${key < todayKey ? "past" : ""}`}
-              onClick={() => go(startOfMonth(cell), key, outside ? "push" : "replace")}
             >
-              <p className="month-num">
-                {cell.getDate()}
-                <span className={`week-dot month-dot ${dot}`} />
-              </p>
+              <button
+                type="button"
+                className="month-cell-day"
+                aria-label={`${cell.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })} full list`}
+                onClick={() => {
+                  go(startOfMonth(cell), key, outside ? "push" : "replace");
+                  if (!outside) detail.openDay(key);
+                }}
+              >
+                <p className="month-num">
+                  {cell.getDate()}
+                  <span className={`week-dot month-dot ${dot}`} />
+                </p>
+              </button>
               <ul className="month-chips">
                 {chips.map((chip) => (
-                  <li key={chip.id} className={`month-chip ${chip.tone}`}>
-                    {chip.label}
+                  <li key={chip.id}>
+                    <button
+                      type="button"
+                      className={`month-chip ${chip.tone}`}
+                      onClick={() => {
+                        go(startOfMonth(cell), key);
+                        detail.openItem(key, chip.id);
+                      }}
+                    >
+                      {chip.label}
+                    </button>
                   </li>
                 ))}
-                {extra > 0 && <li className="month-chip more">+{extra} more</li>}
+                {extra > 0 && (
+                  <li>
+                    <button
+                      type="button"
+                      className="month-chip more"
+                      onClick={() => {
+                        go(startOfMonth(cell), key);
+                        detail.openDay(key);
+                      }}
+                    >
+                      +{extra} more
+                    </button>
+                  </li>
+                )}
               </ul>
-            </button>
+            </div>
           );
         })}
       </section>
