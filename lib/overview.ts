@@ -1,5 +1,5 @@
-import { formatClock, formatHoursShort, FREE_TODAY_HEADING, toTimeInput } from "./format";
-import { dayFreeSlots, dayFreeView, freeMinutesLabel as sharedFreeMinutesLabel } from "./dayFree";
+import { DONE_FOR_TODAY_HEADING, formatClock, formatHoursShort, FREE_TODAY_HEADING, toTimeInput } from "./format";
+import { dayFreeSlots, dayFreeView, dayWorkLimits, freeMinutesLabel as sharedFreeMinutesLabel } from "./dayFree";
 import {
   createTaskPlan,
 } from "./planning";
@@ -14,7 +14,41 @@ import { eventOccursOnDay } from "./eventDays";
 import { addDays, formatWeekdayLong, startOfDay, startOfMonth, startOfWeek, toISODate, weekday } from "./time";
 import type { AppState, Task } from "./types";
 
-export { FREE_TODAY_HEADING };
+export { DONE_FOR_TODAY_HEADING, FREE_TODAY_HEADING };
+
+export function workdayIsOver(state: AppState, now = new Date()): boolean {
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  return nowMin >= dayWorkLimits(state).end;
+}
+
+export function nextFreeStartsLine(state: AppState, now = new Date()): string {
+  const tomorrow = addDays(startOfDay(now), 1);
+  const first = dayFreeSlots(state, tomorrow, now)[0];
+  if (!first) return "No free time tomorrow.";
+  return `Next free time starts tomorrow at ${formatClock(toTimeInput(first.startMin))}.`;
+}
+
+export function unfinishedDueToday(state: AppState, now = new Date()): Task | null {
+  const todayKey = toISODate(now);
+  return (
+    [...state.tasks]
+      .filter(
+        (task) =>
+          !task.completed &&
+          remainingMinutes(task, state.studySessions ?? []) > 0 &&
+          toISODate(new Date(task.dueAt)) === todayKey,
+      )
+      .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())[0] ?? null
+  );
+}
+
+export function streakHint(streak: number, state: AppState, now = new Date()): string {
+  if (streak > 0) return "Keep the quiet rhythm.";
+  if (workdayIsOver(state, now) || dayFreeView(state, startOfDay(now), now).minutes === 0) {
+    return "Start with one block tomorrow.";
+  }
+  return "Start with one block tonight.";
+}
 
 export type CompactTone = "school" | "sport" | "club" | "free" | "risk" | "travel" | "homework";
 
@@ -168,9 +202,19 @@ export function tonightWindow(state: AppState, now = new Date()) {
         remainingMinutes(task, state.studySessions ?? []) > 0,
     )
     .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())[0];
-  const heroLine = upcoming
+  const afterHours = workdayIsOver(state, now);
+  const dueTonight = unfinishedDueToday(state, now);
+  let heading = FREE_TODAY_HEADING;
+  let heroLine = upcoming
     ? `Use it for ${upcoming.title} — due ${dueInLabel(upcoming.dueAt, now)}`
     : "Nothing due soon";
+  if (total === 0) {
+    heroLine = "";
+  }
+  if (afterHours) {
+    heading = DONE_FOR_TODAY_HEADING;
+    heroLine = nextFreeStartsLine(state, now);
+  }
   return {
     startMin: longest.startMin,
     endMin: longest.endMin,
@@ -178,7 +222,10 @@ export function tonightWindow(state: AppState, now = new Date()) {
     hoursLabel: view.hoursLabel,
     rangeLabel,
     rangeLabels,
+    heading,
     heroLine,
+    afterHours,
+    dueTonight,
   };
 }
 

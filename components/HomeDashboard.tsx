@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { IconClock, IconFlame, IconGauge, IconListCheck } from "@tabler/icons-react";
 import { ScheduleEventCard } from "@/components/DayColumn";
+import { MoveDuePanel } from "@/components/MoveDuePanel";
 import { TypeIcon } from "@/components/TypeIcon";
 import {
-  FREE_TODAY_HEADING,
   homeLoad,
+  streakHint,
   studyStreak,
   tonightWindow,
   upcomingDeadlineRows,
@@ -21,12 +23,14 @@ import { toISODate } from "@/lib/time";
 import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 export function HomeDashboard() {
-  const { state } = useStore();
+  const { state, confirmTaskComplete, updateTask } = useStore();
   const now = new Date();
   const tonight = tonightWindow(state, now);
   const tasks = weekTaskStats(state, now);
   const load = homeLoad(state);
   const streak = studyStreak(state, now);
+  const [movingDue, setMovingDue] = useState(false);
+  const [confirmTurnIn, setConfirmTurnIn] = useState(false);
   const deadlines = upcomingDeadlineRows(state, now, 6);
   const today = scheduleForHome(state, now);
   const conflictIds = new Set(
@@ -44,7 +48,7 @@ export function HomeDashboard() {
         <article className="card stat-card p-4">
           <p className="label icon-row">
             <TypeIcon kind="free" icon={IconClock} />
-            {FREE_TODAY_HEADING}
+            {tonight.heading}
           </p>
           <p className="value">{tonight.hoursLabel}</p>
           <p className="range">
@@ -78,7 +82,7 @@ export function HomeDashboard() {
           <p className="value">
             {streak} {streak === 1 ? "day" : "days"}
           </p>
-          <p className="hint">{streak > 0 ? "Keep the quiet rhythm." : "Start with one block tonight."}</p>
+          <p className="hint">{streakHint(streak, state, now)}</p>
         </article>
       </section>
 
@@ -107,17 +111,64 @@ export function HomeDashboard() {
 
       <section className="hero">
         <div className="hero-top">
-          <p className="kicker">{FREE_TODAY_HEADING}</p>
+          <p className="kicker">{tonight.heading}</p>
           <p className="hero-hours">{tonight.hoursLabel}</p>
         </div>
-        <p className="hero-chips">
-          {tonight.rangeLabels.map((range) => (
-            <span key={range} className="hero-chip">
-              {range}
-            </span>
-          ))}
-        </p>
-        <p className="hero-line">{tonight.heroLine}</p>
+        {tonight.rangeLabels.length > 0 && (
+          <p className="hero-chips">
+            {tonight.rangeLabels.map((range) => (
+              <span key={range} className="hero-chip">
+                {range}
+              </span>
+            ))}
+          </p>
+        )}
+        {tonight.heroLine ? <p className="hero-line">{tonight.heroLine}</p> : null}
+        {tonight.afterHours && tonight.dueTonight ? (
+          <>
+            <p className="hero-due">{tonight.dueTonight.title} is due tonight</p>
+            <div className="hero-actions">
+              <button type="button" className="overflow-btn" onClick={() => setConfirmTurnIn(true)}>
+                I turned it in
+              </button>
+              <button type="button" className="overflow-btn" onClick={() => setMovingDue(true)}>
+                Move due date
+              </button>
+            </div>
+            {confirmTurnIn ? (
+              <div className="hero-move">
+                <p>Mark {tonight.dueTonight.title} as done?</p>
+                <div className="hero-actions" style={{ marginTop: "0.45rem" }}>
+                  <button type="button" className="overflow-btn" onClick={() => setConfirmTurnIn(false)}>
+                    Go back
+                  </button>
+                  <button
+                    type="button"
+                    className="overflow-btn primary"
+                    onClick={() => {
+                      confirmTaskComplete(tonight.dueTonight!.id);
+                      setConfirmTurnIn(false);
+                    }}
+                  >
+                    Yes, mark done
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {movingDue ? (
+              <div className="hero-move">
+                <MoveDuePanel
+                  now={now}
+                  onCancel={() => setMovingDue(false)}
+                  onSave={(iso) => {
+                    updateTask(tonight.dueTonight!.id, { dueAt: iso });
+                    setMovingDue(false);
+                  }}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </section>
 
       <section className="home-split">
