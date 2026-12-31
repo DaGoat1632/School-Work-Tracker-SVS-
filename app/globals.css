@@ -502,6 +502,14 @@ textarea {
   gap: 14px;
 }
 
+.home-quote {
+  margin: 0;
+  padding: 0.15rem 0.1rem 0.35rem;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
 .home-warn {
   background: #fcebeb;
   border: 0.5px solid #f09595;

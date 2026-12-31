@@ -265,6 +265,7 @@ export function studySessionsFromPlan(
       completed: false,
       skipped: false,
       parkedByComplete: false,
+      missedRelocated: false,
     };
   });
 }

@@ -1,13 +1,14 @@
 import { dropInvalidStudySessions } from "./due";
 import { withCanonicalWarnings } from "./overflow";
 import { applyProjectStepPlan } from "./projectSteps";
+import { relocateMissedBlocks } from "./replanStudy";
 import { repairSavedStudyPlan } from "./repairStudyPlan";
 import { buildSchedule } from "./scheduler";
 import type { AppState } from "./types";
 
 export function runPlan(state: AppState, now = new Date()): AppState {
   try {
-    const cleaned = dropInvalidStudySessions(state, now);
+    const cleaned = dropInvalidStudySessions(relocateMissedBlocks(state, now), now);
     let repaired = repairSavedStudyPlan(cleaned, now);
     for (const task of repaired.tasks) {
       if (!task.completed && task.steps?.length) {
