@@ -293,6 +293,7 @@ function loadState(): AppState {
         voiceRate: clampVoiceRate(parsed.preferences?.voiceRate ?? DEFAULT_PREFERENCES.voiceRate),
         voiceMuted: Boolean(parsed.preferences?.voiceMuted),
         grokVoice: allowGrokVoice(parsed.preferences?.grokVoice ?? DEFAULT_PREFERENCES.grokVoice),
+        dailyQuote: parsed.preferences?.dailyQuote !== false,
       },
       planReady: Boolean(parsed.planReady),
       events: (parsed.events ?? seed.events).map((event) => ({

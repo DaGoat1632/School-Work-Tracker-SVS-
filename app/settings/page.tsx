@@ -4,8 +4,11 @@ import { VoiceSettings } from "@/components/VoiceSettings";
 import { useStore } from "@/lib/store";
 
 export default function SettingsPage() {
-  const { state, updatePreferences, resetDemo } = useStore();
+  const { state, updatePreferences, resetDemo, hydrated } = useStore();
   const prefs = state.preferences;
+  if (!hydrated) {
+    return <p className="text-sm text-[var(--ink-soft)]">Loading…</p>;
+  }
 
   return (
     <main className="grid gap-6 md:grid-cols-2">
@@ -21,6 +24,14 @@ export default function SettingsPage() {
                 updatePreferences({ studentName: event.target.value })
               }
             />
+          </label>
+          <label className="voice-switch" style={{ gridColumn: "1 / -1" }}>
+            <input
+              type="checkbox"
+              checked={prefs.dailyQuote !== false}
+              onChange={(event) => updatePreferences({ dailyQuote: event.target.checked })}
+            />
+            Daily quote on Home
           </label>
           <label className="field">
             Wake

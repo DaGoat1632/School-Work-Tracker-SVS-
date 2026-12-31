@@ -34,6 +34,7 @@ const written = writeStoredState({
     voiceRate: 1,
     voiceMuted: false,
     grokVoice: "ara",
+    dailyQuote: true,
   },
   events: [],
   tasks: [],

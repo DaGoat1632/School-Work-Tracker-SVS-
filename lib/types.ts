@@ -45,6 +45,7 @@ export type Preferences = {
   voiceRate: number;
   voiceMuted: boolean;
   grokVoice: string;
+  dailyQuote: boolean;
 };
 
 export type FixedEvent = {
@@ -188,4 +189,5 @@ export const DEFAULT_PREFERENCES: Preferences = {
   voiceRate: 1,
   voiceMuted: false,
   grokVoice: "ara",
+  dailyQuote: true,
 };

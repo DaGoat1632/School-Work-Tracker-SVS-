@@ -19,11 +19,12 @@ import { InvertedTimesBanner } from "@/components/InvertedTimesBanner";
 import { overflowList } from "@/lib/overflow";
 import { listDayOverlaps, scheduleForHome } from "@/lib/schedule";
 import { useStore } from "@/lib/store";
+import { homeQuote } from "@/lib/quotes";
 import { toISODate } from "@/lib/time";
 import { glyphIcon, homeworkTypeGlyph } from "@/lib/typeIcons";
 
 export function HomeDashboard() {
-  const { state, confirmTaskComplete, updateTask } = useStore();
+  const { state, hydrated, confirmTaskComplete, updateTask } = useStore();
   const now = new Date();
   const tonight = tonightWindow(state, now);
   const tasks = weekTaskStats(state, now);
@@ -41,9 +42,15 @@ export function HomeDashboard() {
     (warning) => !overflows.some((item) => item.taskId === warning.taskId),
   );
   const urgentCount = deadlines.filter((row) => row.badge === "Urgent").length;
+  const quote = hydrated ? homeQuote(state, now) : null;
 
   return (
     <div className="space-y-4">
+      {quote ? (
+        <p className="home-quote">
+          “{quote.text}” <cite>— {quote.author}</cite>
+        </p>
+      ) : null}
       <section className="stat-grid">
         <article className="card stat-card p-4">
           <p className="label icon-row">
