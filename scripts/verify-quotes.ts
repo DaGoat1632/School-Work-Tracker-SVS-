@@ -1,5 +1,5 @@
 import { createSeedState } from "../lib/seed";
-import { hasDueTodayOrOverdue, homeQuote, quoteForDay } from "../lib/quotes";
+import { DAILY_QUOTES, hasDueTodayOrOverdue, homeQuote, quoteForDay } from "../lib/quotes";
 import { wallFromDate } from "../lib/wallClock";
 import { combineDateAndTime, startOfDay } from "../lib/time";
 
@@ -7,6 +7,12 @@ const failures: string[] = [];
 function assert(name: string, ok: boolean, detail = "") {
   if (!ok) failures.push(`${name}${detail ? `: ${detail}` : ""}`);
 }
+
+assert("at least 30 quotes", DAILY_QUOTES.length >= 30, String(DAILY_QUOTES.length));
+assert(
+  "quotes are unique",
+  new Set(DAILY_QUOTES.map((row) => row.text)).size === DAILY_QUOTES.length,
+);
 
 const now = new Date(2026, 11, 31, 10, 0, 0);
 const seed = createSeedState();
