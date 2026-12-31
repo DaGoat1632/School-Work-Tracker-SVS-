@@ -16,7 +16,7 @@ export const DAILY_QUOTES: readonly DailyQuote[] = [
   { text: "You don’t have to be perfect to begin." },
   { text: "Today is a good day to try." },
   { text: "One page at a time is still progress." },
-  { text: "You can do hard things." },
+  { text: "Keep trying. Never give up." },
   { text: "Starting small is still starting." },
   { text: "Your effort today matters." },
   { text: "Keep going. You’re learning." },
