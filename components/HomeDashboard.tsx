@@ -47,9 +47,7 @@ export function HomeDashboard() {
   return (
     <div className="space-y-4">
       {quote ? (
-        <p className="home-quote">
-          “{quote.text}” <cite>— {quote.author}</cite>
-        </p>
+        <p className="home-quote">{quote.text}</p>
       ) : null}
       <section className="stat-grid">
         <article className="card stat-card p-4">

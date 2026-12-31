@@ -15,7 +15,7 @@ assert("seed overdue helper is true", hasDueTodayOrOverdue(seed, now));
 
 const clear = { ...seed, tasks: [] };
 const shown = homeQuote(clear, now);
-assert("empty tasks show a quote", Boolean(shown?.text && shown.author), JSON.stringify(shown));
+assert("empty tasks show a quote", Boolean(shown?.text), JSON.stringify(shown));
 assert("same calendar day keeps the same quote", quoteForDay(now).text === quoteForDay(new Date(2026, 11, 31, 22, 0, 0)).text);
 
 const off = {

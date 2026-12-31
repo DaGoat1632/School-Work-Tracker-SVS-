@@ -5,18 +5,17 @@ import type { AppState } from "./types";
 
 export type DailyQuote = {
   text: string;
-  author: string;
 };
 
-/** Short public-domain lines. One per calendar day. */
+/** Short original lines for students. One per calendar day. */
 export const DAILY_QUOTES: readonly DailyQuote[] = [
-  { text: "The sun shines to-day also.", author: "Ralph Waldo Emerson" },
-  { text: "Little strokes fell great oaks.", author: "Benjamin Franklin" },
-  { text: "Tomorrow is a new day with no mistakes in it yet.", author: "L. M. Montgomery" },
-  { text: "Begin at the beginning.", author: "Lewis Carroll" },
-  { text: "Do the thing, and you shall have the power.", author: "Ralph Waldo Emerson" },
-  { text: "I'm not afraid of storms, for I'm learning how to sail my ship.", author: "Louisa May Alcott" },
-  { text: "Wisely and slow; they stumble that run fast.", author: "William Shakespeare" },
+  { text: "You are capable of amazing things." },
+  { text: "Your potential is endless." },
+  { text: "If you can imagine it, you can start it." },
+  { text: "Small steps still count." },
+  { text: "You don’t have to be perfect to begin." },
+  { text: "Today is a good day to try." },
+  { text: "One page at a time is still progress." },
 ];
 
 export function quoteForDay(now = new Date()): DailyQuote {
